@@ -7,14 +7,14 @@
 Output demo.gif
 
 Require echo
-Set Shell "bash"
+Set Shell "powershell"
 Set FontSize 14
 Set Width 1100
 Set Height 720
 Set Theme "Catppuccin Mocha"
 Set TypingSpeed 45ms
 
-Type "./telyourleaks scan http://localhost:3000"
+Type ".\telyourleaks.exe scan http://localhost:3000"
 Sleep 400ms
 Enter
 

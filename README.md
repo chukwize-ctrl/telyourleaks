@@ -1,52 +1,97 @@
-# TelYourLeaks (`telyourleaks`)
+<div align="center">
 
-> *Vibe-Code & Modern Web Exposure Auditor for Developers*
+![TelYourLeaks Banner](assets/banner.svg)
 
-**TelYourLeaks** adalah CLI audit keamanan berbasis Go yang **defensif, cepat, dan non-destruktif (*read-only*)** untuk membantu pengembang memindai aplikasi web modern (termasuk proyek *vibe coding* Next.js, Vite, React, Supabase, dan Firebase) sebelum maupun sesudah *deployment*.
+<br/>
+
+[![Go Version](https://img.shields.io/badge/Go-1.21%2B-E31E24?style=for-the-badge&logo=go&logoColor=white)](https://go.dev/)
+[![Release](https://img.shields.io/github/v/release/chukwize-ctrl/telyourleaks?style=for-the-badge&color=E31E24&label=RELEASE)](https://github.com/chukwize-ctrl/telyourleaks/releases)
+[![CI](https://img.shields.io/github/actions/workflow/status/chukwize-ctrl/telyourleaks/ci.yml?style=for-the-badge&color=E31E24&label=CI%20TESTS)](https://github.com/chukwize-ctrl/telyourleaks/actions)
+[![License: MIT](https://img.shields.io/badge/License-MIT-B91C1C?style=for-the-badge)](LICENSE)
+[![Security Audit](https://img.shields.io/badge/Mode-Non--Intrusive%20Read--Only-DC2626?style=for-the-badge)](#fitur-utama-5-modul-audit-pasif)
+
+**CLI audit keamanan defensif, cepat, dan non-destruktif (*read-only*)** untuk mendeteksi kebocoran kredensial, *source maps*, serta miskonfigurasi aplikasi web modern (*Next.js, Vite, React, Supabase, Firebase, dan AI apps*) sebelum maupun sesudah *deployment*.
+
+[Instalasi](#-instalasi) • [Fitur Audit](#-fitur-utama-5-modul-audit-pasif) • [Contoh Output](#-pratinjau-output-terminal) • [Integrasi CI/CD](#-integrasi-cicd--github-security) • [Kebijakan Etis](SECURITY.md)
+
+</div>
 
 ---
 
-## Demo Terminal
+> [!IMPORTANT]
+> **Defensive & Authorized Use Only:** TelYourLeaks hanya mengirim permintaan HTTP `GET` pasif dengan *rate limiting* dan pembatasan konkurensi. Gunakan hanya pada aplikasi milik Anda sendiri atau sistem yang memiliki izin tertulis. Lihat [SECURITY.md](SECURITY.md).
 
-> Rekam ulang demo terminal berdurasi ~15 detik menggunakan [VHS (`charmbracelet/vhs`)](https://github.com/charmbracelet/vhs):
-> ```bash
-> vhs demo.tape
-> ```
+---
+
+## Pratinjau Output Terminal
+
+Didesain dengan palet kontras tinggi bernuansa **Crimson Red (`#E31E24`)**, **Pure White (`#F8FAFC`)**, dan **Slate Gray (`#64748B`)** agar temuan *Critical* langsung menonjol saat audit lokal maupun di log CI/CD:
+
+```text
+  _______   _ __     __               _                _        
+ |__   __| | |\ \   / /              | |              | |       
+    | | ___| | \ \_/ /__  _   _ _ __ | |     ___  __ _| | _____ 
+    | |/ _ \ |  \   / _ \| | | | '__|| |    / _ \/ _` | |/ / __|
+    | |  __/ |   | | (_) | |_| | |   | |___|  __/ (_| |   <\__ \
+    |_|\___|_|   |_|\___/ \__,_|_|   |______\___|\__,_|_|\_\___/
+                                                          v1.0.0
+  [>] Target : http://localhost:3000
+  [>] Mode   : Non-Intrusive Hygiene & Exposure Audit
+
+  [+] Memindai HTTP Security Headers & CORS............... [SELESAI]
+  [+] Memeriksa Eksposur Berkas & Source Maps............. [SELESAI]
+  [+] Menganalisis Bundle JavaScript & Pola Kunci......... [SELESAI]
+  [+] Memeriksa Rute API AI & Kebijakan CORS.............. [SELESAI]
+
+  ==================================================================
+   RINGKASAN HASIL AUDIT   |   SKOR KEAMANAN: 62 / 100 (GRADE: D)
+   Critical: 1  |  High: 1  |  Medium: 1  |  Low: 2  |  Pass: 1
+  ==================================================================
+  [CRITICAL] Exposed Source Map Ditemukan
+    Lokasi : /_next/static/chunks/main-84a9f.js.map
+    Bukti  : HTTP 200 (116 bytes)
+    Dampak : Kode sumber frontend dapat direkonstruksi sepenuhnya dari berkas .js.map.
+    Solusi : Setel `productionBrowserSourceMaps: false` di `next.config.js`.
+
+  [HIGH]     Kebijakan CORS Terlalu Terbuka (Wildcard)
+    Lokasi : http://localhost:3000
+    Bukti  : Access-Control-Allow-Origin: *
+    Solusi : Batasi `Access-Control-Allow-Origin` hanya ke domain produksi aplikasi Anda.
+
+  [PASS]     Berkas .env dan .git Tidak Terekspos
+  ==================================================================
+```
 
 ---
 
 ## Fitur Utama (5 Modul Audit Pasif)
 
-1. **Client-Side Secret & BaaS Key Scanner**
-   - Mengunduh bundel JavaScript publik dan memeriksa pola kunci API (OpenAI, Anthropic, Google/Gemini, `service_role` Supabase, `NEXT_PUBLIC_` sensitif, PEM private key) menggunakan `patterns.yaml`, dekoding JWT, serta analisis **Shannon Entropy**.
-   - Seluruh temuan secret disamarkan (*redacted/masked*) pada output agar tidak membocorkan token mentah ke log CI/CD.
-2. **BaaS Public Exposure & Misconfiguration Check**
-   - Memeriksa secara pasif (*read-only*) apakah endpoint metadata publik Supabase (`/rest/v1/`, `/storage/v1/bucket`) atau Firebase Realtime Database (`/.json?shallow=true`) terbuka secara anonim (`200` vs `401/403`).
-3. **Source Map & Sensitive Artifact Detector**
-   - Mendeteksi *production source maps* (`.js.map` maupun inline `sourceMappingURL`) serta eksposur berkas sensitif (`/.env`, `/.git/config`, `/swagger.json`, `/openapi.json`) dengan kalibrasi **Baseline 404** untuk menghindari *false positive* pada *Custom 404 / SPA fallback*.
-4. **AI Endpoint & CORS Hygiene Analyzer**
-   - Menemukan referensi rute API AI di frontend (`/api/chat`, `/api/generate`, dll.) dan memeriksa kebijakan CORS serta header keamanan dasar secara pasif.
-5. **Security Headers & Cookie Hardening Audit**
-   - Mengevaluasi `Strict-Transport-Security`, `Content-Security-Policy`, `X-Content-Type-Options`, `X-Frame-Options`, `Access-Control-Allow-Origin`, serta atribut cookie (`HttpOnly`, `Secure`, `SameSite`).
+| Modul | Cakupan Pemeriksaan | Mekanisme Pengaman |
+| :--- | :--- | :--- |
+| **1. Client-Side Secret & BaaS Key** | Kunci OpenAI, Anthropic, Google/Gemini, `service_role` Supabase, `NEXT_PUBLIC_`/`VITE_` sensitif, PEM private key, hardcoded credentials | Pola YAML tersemat (`patterns.yaml`), dekoding payload JWT, **Shannon Entropy**, & *secret masking* |
+| **2. BaaS Public Exposure Check** | Metadata REST publik Supabase (`/rest/v1/`, `/storage/v1/bucket`) dan Firebase RTDB (`/.json?shallow=true`) | Pengecekan pasif status `401/403` vs `200` tanpa dump isi tabel |
+| **3. Source Map & Sensitive Artifacts** | `.js.map` (eksternal & inline `sourceMappingURL`), `/.env*`, `/.git/config`, `/swagger.json`, `/openapi.json`, `/robots.txt` | **Kalibrasi Baseline 404** untuk menyaring halaman *Custom 404 / SPA fallback* (`200 OK`) |
+| **4. AI Endpoint & CORS Hygiene** | Penemuan rute AI di frontend (`/api/chat`, `/api/generate`, dll.), kebijakan CORS, dan header API | Permintaan `GET` pasif berbatas rate limit (tanpa *payload* prompt) |
+| **5. Security Headers & Cookies** | `Strict-Transport-Security`, `Content-Security-Policy`, `X-Content-Type-Options`, `X-Frame-Options`, `HttpOnly`, `Secure`, `SameSite` | Evaluasi header defensif dan atribut keamanan cookie |
 
-### Skor, Remediasi & Ekosistem CI/CD
-* **Skor Keamanan 0–100 & Grade (`A+` hingga `F`)** beserta **Fix Snippet** siap pakai (Next.js, Vite, Nginx, SQL RLS Supabase, Firebase Rules).
-* **Multi-Format Output:** `terminal` (default), `json`, `markdown`, dan `sarif` (SARIF v2.1.0 untuk tab *GitHub Security*).
-* **CI/CD Gate:** `--fail-on <critical|high|medium|low>` mengembalikan `exit code 1` apabila ditemukan kerentanan pada atau di atas ambang batas.
+### Sistem Skor & Remediasi Instan
+* **Skor Keamanan `0–100` & Grade (`A+` hingga `F`)** berdasarkan bobot dampak (`Critical -25`, `High -15`, `Medium -8`, `Low -3`).
+* **Fix Snippet Konkret** langsung di output untuk **Next.js**, **Vite**, **Nginx**, **Supabase RLS SQL**, dan **Firebase Rules**.
+* **Multi-Format Ekspor:** `terminal` (default), `json`, `markdown`, dan `sarif` (SARIF v2.1.0).
 
 ---
 
 ## Instalasi
 
-### Dari Kode Sumber (Go 1.21+)
+### 1. Unduh Binary Siap Pakai (Disarankan)
+Unduh arsip sesuai OS Anda (**Linux**, **macOS**, **Windows**) dari halaman [**GitHub Releases**](https://github.com/chukwize-ctrl/telyourleaks/releases).
+
+### 2. Build dari Kode Sumber (Go 1.21+)
 ```bash
-git clone https://github.com/telyourleaks/telyourleaks.git
+git clone https://github.com/chukwize-ctrl/telyourleaks.git
 cd telyourleaks
 go build -o telyourleaks .
 ```
-
-### Dari GitHub Releases
-Unduh binary sesuai sistem operasi (Linux, macOS, Windows) melalui halaman **Releases** repositori ini.
 
 ---
 
@@ -54,19 +99,34 @@ Unduh binary sesuai sistem operasi (Linux, macOS, Windows) melalui halaman **Rel
 
 ```bash
 # Audit interaktif ke terminal
-telyourleaks scan https://my-vibe-app.vercel.app
+./telyourleaks scan https://my-vibe-app.vercel.app
 
-# Ekspor laporan JSON dan gagalkan pipeline jika ada temuan HIGH atau CRITICAL
-telyourleaks scan http://localhost:3000 --format json --fail-on high
+# Ekspor laporan JSON & gagalkan CI jika ada temuan >= HIGH
+./telyourleaks scan http://localhost:3000 --format json --fail-on high
 
-# Ekspor laporan SARIF ke berkas untuk GitHub Code Scanning
-telyourleaks scan https://my-vibe-app.vercel.app --format sarif -o telyourleaks.sarif
+# Ekspor laporan SARIF untuk tab Security GitHub
+./telyourleaks scan https://my-vibe-app.vercel.app --format sarif -o results.sarif
 
 # Ekspor laporan Markdown tanpa warna ANSI
-telyourleaks scan http://localhost:3000 --format markdown --no-color -o audit-report.md
+./telyourleaks scan http://localhost:3000 --format markdown --no-color -o audit-report.md
 ```
 
-### Integrasi GitHub Actions (SARIF + Security Gate)
+### Daftar Flag `scan`
+
+| Flag | Default | Keterangan |
+| :--- | :--- | :--- |
+| `-f, --format` | `terminal` | Format laporan (`terminal`, `json`, `markdown`, `sarif`) |
+| `-o, --output` | *(stdout)* | Simpan laporan hasil audit ke path berkas |
+| `--fail-on` | *(kosong)* | Keluar dengan `exit code 1` jika ada temuan `>=` level (`critical`, `high`, `medium`, `low`) |
+| `--rate-limit` | `150ms` | Jeda antar permintaan HTTP agar server target tidak terbebani |
+| `--no-color` | `false` | Nonaktifkan pewarnaan ANSI pada terminal |
+
+---
+
+## Integrasi CI/CD & GitHub Security
+
+Tambahkan **TelYourLeaks** ke workflow GitHub Actions sebagai *security gate* sebelum atau sesudah *deployment* staging:
+
 ```yaml
 - name: Run TelYourLeaks Audit
   run: ./telyourleaks scan https://staging.example.com --format sarif -o results.sarif --fail-on high
@@ -82,7 +142,7 @@ telyourleaks scan http://localhost:3000 --format markdown --no-color -o audit-re
 
 ## Uji Coba Lokal (Testbed)
 
-Repositori menyertakan aplikasi simulasi rentan di [examples/testbed](examples/testbed/README.md):
+Repositori menyertakan aplikasi simulasi rentan di [examples/testbed](examples/testbed/README.md) untuk menguji deteksi dan kalibrasi *Custom 404*:
 
 ```bash
 node examples/testbed/server.mjs
@@ -92,7 +152,7 @@ node examples/testbed/server.mjs
 
 ---
 
-## Penggunaan Etis & Lisensi
+## Lisensi & Etika
 
-* Baca [SECURITY.md](SECURITY.md) sebelum menjalankan audit. Hanya pindai sistem milik Anda sendiri atau yang memiliki izin tertulis.
+* Kebijakan penggunaan etis dan pelaporan kerentanan tersedia di [SECURITY.md](SECURITY.md).
 * Dirilis di bawah lisensi [MIT](LICENSE).
