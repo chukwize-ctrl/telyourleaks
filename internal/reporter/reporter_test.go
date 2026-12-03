@@ -44,6 +44,9 @@ func TestRenderTerminalReport(t *testing.T) {
 		"SKOR KEAMANAN: 75 / 100 (GRADE: C)",
 		"[CRITICAL]",
 		"Exposed Source Map Ditemukan",
+		"Bagian :",
+		"Vektor :",
+		"OWASP A05:2021",
 		"productionBrowserSourceMaps: false",
 		"[PASS]",
 	} {
@@ -78,6 +81,8 @@ func TestRenderMarkdownReport(t *testing.T) {
 		"# Laporan Audit Keamanan TelYourLeaks",
 		"**75 / 100 (Grade: C)**",
 		"### [CRITICAL] Exposed Source Map Ditemukan (`SMAP-EXPOSED`)",
+		"**Bagian Rentan:**",
+		"**Vektor Serangan:**",
 		"```text",
 	} {
 		if !strings.Contains(out, want) {
@@ -105,6 +110,9 @@ func TestRenderSARIFReport(t *testing.T) {
 	}
 	if doc.Runs[0].Results[0].RuleID != "SMAP-EXPOSED" || doc.Runs[0].Results[0].Level != "error" {
 		t.Fatalf("unexpected SARIF result: %+v", doc.Runs[0].Results[0])
+	}
+	if !strings.Contains(doc.Runs[0].Tool.Driver.Rules[0].FullDescription.Text, "Vektor Serangan:") {
+		t.Fatalf("expected SARIF rule FullDescription to contain Vektor Serangan, got %q", doc.Runs[0].Tool.Driver.Rules[0].FullDescription.Text)
 	}
 }
 

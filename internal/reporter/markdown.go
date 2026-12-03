@@ -33,6 +33,15 @@ func RenderMarkdown(w io.Writer, report scorer.Report) error {
 		if f.Evidence != "" {
 			fmt.Fprintf(&b, "- **Bukti:** `%s`\n", f.Evidence)
 		}
+		if f.Component != "" {
+			fmt.Fprintf(&b, "- **Bagian Rentan:** %s\n", f.Component)
+		}
+		if f.OWASP != "" {
+			fmt.Fprintf(&b, "- **Referensi:** `%s`\n", f.OWASP)
+		}
+		if f.AttackVector != "" {
+			fmt.Fprintf(&b, "- **Vektor Serangan:** %s\n", f.AttackVector)
+		}
 		if f.Description != "" {
 			fmt.Fprintf(&b, "- **Dampak:** %s\n", f.Description)
 		}

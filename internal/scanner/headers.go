@@ -1,11 +1,20 @@
 package scanner
 
 import (
+	"context"
 	"fmt"
 	"net/http"
 	"net/url"
+	"regexp"
+	"strconv"
 	"strings"
 	"time"
+)
+
+var (
+	hstsMaxAgeRegex        = regexp.MustCompile(`(?i)max-age=(\d+)`)
+	serverVersionRegex     = regexp.MustCompile(`/\d+\.\d+`)
+	cspWildcardScriptRegex = regexp.MustCompile(`(?i)(?:^|;)\s*(?:default-src|script-src)\s+[^;]*\*`)
 )
 
 // AuditHeaders evaluates HTTP security headers, CORS policy, and Set-Cookie hardening on resp.
@@ -33,20 +42,40 @@ func checkSecurityHeaders(resp *Response, isHTTPS bool) []Finding {
 	hsts := strings.TrimSpace(resp.Headers.Get("Strict-Transport-Security"))
 	xcto := strings.TrimSpace(resp.Headers.Get("X-Content-Type-Options"))
 	xfo := strings.TrimSpace(resp.Headers.Get("X-Frame-Options"))
+	referrer := strings.TrimSpace(resp.Headers.Get("Referrer-Policy"))
+	permissions := strings.TrimSpace(resp.Headers.Get("Permissions-Policy"))
+	poweredBy := strings.TrimSpace(resp.Headers.Get("X-Powered-By"))
+	serverHdr := strings.TrimSpace(resp.Headers.Get("Server"))
 
 	headerIssues := 0
 
-	if isHTTPS && hsts == "" {
-		headerIssues++
-		findings = append(findings, Finding{
-			RuleID:      "HDR-HSTS",
-			Module:      "headers",
-			Title:       "Header Strict-Transport-Security (HSTS) Tidak Ditemukan",
-			Severity:    SeverityMedium,
-			Location:    resp.URL,
-			Description: "Tanpa HSTS, browser dapat melakukan koneksi HTTP biasa sebelum diarahkan ke HTTPS sehingga rentan terhadap downgrade attack.",
-			Remediation: "Tambahkan header `Strict-Transport-Security: max-age=31536000; includeSubDomains` pada respons HTTPS.",
-		})
+	if isHTTPS {
+		if hsts == "" {
+			headerIssues++
+			findings = append(findings, Finding{
+				RuleID:      "HDR-HSTS",
+				Module:      "headers",
+				Title:       "Header Strict-Transport-Security (HSTS) Tidak Ditemukan",
+				Severity:    SeverityMedium,
+				Location:    resp.URL,
+				Description: "Tanpa HSTS, browser dapat melakukan koneksi HTTP biasa sebelum diarahkan ke HTTPS sehingga rentan terhadap downgrade attack.",
+				Remediation: "Tambahkan header `Strict-Transport-Security: max-age=31536000; includeSubDomains` pada respons HTTPS.",
+			})
+		} else if m := hstsMaxAgeRegex.FindStringSubmatch(hsts); len(m) >= 2 {
+			if maxAge, err := strconv.Atoi(m[1]); err == nil && maxAge < 15552000 {
+				headerIssues++
+				findings = append(findings, Finding{
+					RuleID:      "HDR-HSTS-WEAK",
+					Module:      "headers",
+					Title:       "Durasi max-age HSTS Terlalu Pendek (< 6 Bulan)",
+					Severity:    SeverityLow,
+					Location:    resp.URL,
+					Evidence:    hsts,
+					Description: "Nilai `max-age` HSTS di bawah 15552000 detik (180 hari) mempersempit perlindungan terhadap downgrade attack.",
+					Remediation: "Tingkatkan `max-age` minimal menjadi `31536000` (1 tahun) beserta `includeSubDomains`.",
+				})
+			}
+		}
 	}
 
 	if csp == "" {
@@ -59,6 +88,18 @@ func checkSecurityHeaders(resp *Response, isHTTPS bool) []Finding {
 			Location:    resp.URL,
 			Description: "Ketiadaan CSP memperbesar dampak eksploitasi Cross-Site Scripting (XSS) dan pemuatan skrip pihak ketiga yang tidak sah.",
 			Remediation: "Terapkan Content-Security-Policy yang membatasi `default-src 'self'` dan daftar domain skrip yang tepercaya.",
+		})
+	} else if weakDirectives := findUnsafeCSPDirectives(csp); len(weakDirectives) > 0 {
+		headerIssues++
+		findings = append(findings, Finding{
+			RuleID:      "HDR-CSP-UNSAFE",
+			Module:      "headers",
+			Title:       "Konfigurasi Content-Security-Policy (CSP) Terlalu Longgar",
+			Severity:    SeverityMedium,
+			Location:    resp.URL,
+			Evidence:    strings.Join(weakDirectives, ", "),
+			Description: "Direktif CSP mengizinkan eksekusi skrip inline/eval atau wildcard sehingga proteksi terhadap injeksi XSS menjadi sangat lemah.",
+			Remediation: "Hapus `'unsafe-inline'`, `'unsafe-eval'`, dan wildcard `*` pada `script-src`/`default-src`; gunakan nonce atau hash kriptografis.",
 		})
 	}
 
@@ -90,6 +131,52 @@ func checkSecurityHeaders(resp *Response, isHTTPS bool) []Finding {
 		})
 	}
 
+	if referrer == "" {
+		headerIssues++
+		findings = append(findings, Finding{
+			RuleID:      "HDR-REFERRER",
+			Module:      "headers",
+			Title:       "Header Referrer-Policy Tidak Ditemukan",
+			Severity:    SeverityLow,
+			Location:    resp.URL,
+			Description: "Tanpa `Referrer-Policy`, URL lengkap termasuk query parameter atau token di URL berisiko bocor ke situs eksternal melalui header `Referer`.",
+			Remediation: "Setel `Referrer-Policy: strict-origin-when-cross-origin` atau `no-referrer` pada respons HTTP.",
+		})
+	}
+
+	if permissions == "" {
+		headerIssues++
+		findings = append(findings, Finding{
+			RuleID:      "HDR-PERMISSIONS",
+			Module:      "headers",
+			Title:       "Header Permissions-Policy Tidak Ditemukan",
+			Severity:    SeverityLow,
+			Location:    resp.URL,
+			Description: "Tanpa `Permissions-Policy`, fitur sensitif browser (kamera, mikrofon, geolokasi) tidak dibatasi secara eksplisit dari skrip pihak ketiga atau iframe.",
+			Remediation: "Tambahkan `Permissions-Policy: camera=(), microphone=(), geolocation=()` sesuai kebutuhan aplikasi.",
+		})
+	}
+
+	var disclosed []string
+	if poweredBy != "" {
+		disclosed = append(disclosed, "X-Powered-By: "+poweredBy)
+	}
+	if serverVersionRegex.MatchString(serverHdr) {
+		disclosed = append(disclosed, "Server: "+serverHdr)
+	}
+	if len(disclosed) > 0 {
+		findings = append(findings, Finding{
+			RuleID:      "HDR-TECH-DISCLOSURE",
+			Module:      "headers",
+			Title:       "Header Mengungkap Versi Teknologi Server",
+			Severity:    SeverityInfo,
+			Location:    resp.URL,
+			Evidence:    strings.Join(disclosed, " | "),
+			Description: "Banner teknologi dan versi server mempermudah pemetaan CVE spesifik oleh penyerang.",
+			Remediation: "Hapus header `X-Powered-By` (mis. `poweredByHeader: false` di Next.js) dan samarkan versi pada `Server`.",
+		})
+	}
+
 	if headerIssues == 0 {
 		findings = append(findings, Finding{
 			RuleID:      "HDR-PASS",
@@ -97,11 +184,75 @@ func checkSecurityHeaders(resp *Response, isHTTPS bool) []Finding {
 			Title:       "HTTP Security Headers Dasar Lengkap",
 			Severity:    SeverityPass,
 			Location:    resp.URL,
-			Description: "Header pertahanan utama (CSP, X-Content-Type-Options, proteksi framing, dan HSTS untuk HTTPS) terpasang.",
+			Description: "Header pertahanan utama (CSP, X-Content-Type-Options, proteksi framing, Referrer-Policy, Permissions-Policy, dan HSTS untuk HTTPS) terpasang.",
 		})
 	}
 
 	return findings
+}
+
+func findUnsafeCSPDirectives(csp string) []string {
+	lower := strings.ToLower(csp)
+	var weak []string
+	if strings.Contains(lower, "'unsafe-inline'") {
+		weak = append(weak, "'unsafe-inline'")
+	}
+	if strings.Contains(lower, "'unsafe-eval'") {
+		weak = append(weak, "'unsafe-eval'")
+	}
+	if cspWildcardScriptRegex.MatchString(csp) {
+		weak = append(weak, "wildcard-*")
+	}
+	return weak
+}
+
+// AuditCORSReflection sends one passive GET request with a test Origin header to detect arbitrary Origin reflection.
+func AuditCORSReflection(ctx context.Context, client *Client, targetURL string, mainResp *Response) ([]Finding, []string) {
+	if client == nil || mainResp == nil {
+		return nil, nil
+	}
+	if strings.TrimSpace(mainResp.Headers.Get("Access-Control-Allow-Origin")) == "*" {
+		return nil, nil
+	}
+
+	const probeOrigin = "https://telyourleaks-cors-check.invalid"
+	resp, err := client.GetWithHeaders(ctx, targetURL, map[string]string{"Origin": probeOrigin})
+	if err != nil {
+		return nil, []string{fmt.Sprintf("gagal memeriksa CORS origin reflection: %v", err)}
+	}
+	if resp == nil {
+		return nil, nil
+	}
+
+	acao := strings.TrimSpace(resp.Headers.Get("Access-Control-Allow-Origin"))
+	if acao != probeOrigin {
+		return nil, nil
+	}
+
+	acac := strings.TrimSpace(resp.Headers.Get("Access-Control-Allow-Credentials"))
+	if strings.EqualFold(acac, "true") {
+		return []Finding{{
+			RuleID:      "CORS-REFLECT-CREDS",
+			Module:      "headers",
+			Title:       "Refleksi Origin CORS Sembarangan dengan Allow-Credentials Aktif",
+			Severity:    SeverityCritical,
+			Location:    resp.URL,
+			Evidence:    fmt.Sprintf("Origin: %s -> ACAO: %s | ACAC: true", probeOrigin, acao),
+			Description: "Server memantulkan header `Origin` apa pun ke `Access-Control-Allow-Origin` sambil mengizinkan credentials.",
+			Remediation: "Validasi `Origin` terhadap whitelist domain produksi yang ketat sebelum menetapkan header CORS.",
+		}}, nil
+	}
+
+	return []Finding{{
+		RuleID:      "CORS-REFLECT",
+		Module:      "headers",
+		Title:       "Server Memantulkan Origin CORS Sembarangan (Arbitrary Origin Reflection)",
+		Severity:    SeverityHigh,
+		Location:    resp.URL,
+		Evidence:    fmt.Sprintf("Origin: %s -> ACAO: %s", probeOrigin, acao),
+		Description: "Server memantulkan origin eksternal tak tepercaya ke header `Access-Control-Allow-Origin`.",
+		Remediation: "Ganti refleksi origin dinamis tanpa validasi dengan daftar whitelist domain tepercaya.",
+	}}, nil
 }
 
 func checkCORS(resp *Response) []Finding {

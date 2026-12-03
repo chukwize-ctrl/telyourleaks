@@ -20,6 +20,8 @@ func TestE2EHardenedTargetScoresAPlusWithZeroFalsePositives(t *testing.T) {
 			w.Header().Set("Content-Security-Policy", "default-src 'self'; frame-ancestors 'none'")
 			w.Header().Set("X-Content-Type-Options", "nosniff")
 			w.Header().Set("X-Frame-Options", "DENY")
+			w.Header().Set("Referrer-Policy", "strict-origin-when-cross-origin")
+			w.Header().Set("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
 			w.Header().Set("Set-Cookie", "sid=safe; HttpOnly; SameSite=Strict")
 			_, _ = w.Write([]byte(`<html><script src="/static/clean.js"></script></html>`))
 		case "/static/clean.js":

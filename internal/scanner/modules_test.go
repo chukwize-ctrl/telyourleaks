@@ -40,7 +40,7 @@ func TestAuditHeadersCORSAndCookies(t *testing.T) {
 	}
 
 	findings := AuditHeaders(resp)
-	for _, want := range []string{"HDR-HSTS", "HDR-CSP", "HDR-XCTO", "HDR-XFO", "CORS-WILDCARD", "COOKIE-HTTPONLY", "COOKIE-SECURE", "COOKIE-SAMESITE"} {
+	for _, want := range []string{"HDR-HSTS", "HDR-CSP", "HDR-XCTO", "HDR-XFO", "HDR-REFERRER", "HDR-PERMISSIONS", "CORS-WILDCARD", "COOKIE-HTTPONLY", "COOKIE-SECURE", "COOKIE-SAMESITE"} {
 		if !hasRule(findings, want) {
 			t.Errorf("expected finding %s, got %+v", want, findings)
 		}
@@ -51,6 +51,8 @@ func TestAuditHeadersCORSAndCookies(t *testing.T) {
 	cleanHeaders.Set("Strict-Transport-Security", "max-age=31536000")
 	cleanHeaders.Set("Content-Security-Policy", "default-src 'self'; frame-ancestors 'none'")
 	cleanHeaders.Set("X-Content-Type-Options", "nosniff")
+	cleanHeaders.Set("Referrer-Policy", "strict-origin-when-cross-origin")
+	cleanHeaders.Set("Permissions-Policy", "camera=(), microphone=()")
 	cleanHeaders.Add("Set-Cookie", "session=xyz; HttpOnly; Secure; SameSite=Strict")
 
 	cleanFindings := AuditHeaders(&Response{
@@ -277,5 +279,102 @@ func TestExtractScriptURLsUnescapesHTMLAndCapsCount(t *testing.T) {
 		if strings.Contains(u, "polyfills") {
 			t.Fatalf("expected infra polyfills script to be deprioritized behind %d app scripts", DefaultMaxScripts)
 		}
+	}
+}
+
+func TestHeaderVariantsAndCORSReflection(t *testing.T) {
+	weakHeaders := make(http.Header)
+	weakHeaders.Set("Strict-Transport-Security", "max-age=86400")
+	weakHeaders.Set("Content-Security-Policy", "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval'")
+	weakHeaders.Set("X-Content-Type-Options", "nosniff")
+	weakHeaders.Set("X-Frame-Options", "DENY")
+	weakHeaders.Set("Referrer-Policy", "no-referrer")
+	weakHeaders.Set("Permissions-Policy", "camera=()")
+	weakHeaders.Set("X-Powered-By", "Next.js")
+	weakHeaders.Set("Server", "nginx/1.24.0")
+
+	findings := AuditHeaders(&Response{
+		URL:        "https://example.com",
+		StatusCode: http.StatusOK,
+		Headers:    weakHeaders,
+	})
+	for _, want := range []string{"HDR-HSTS-WEAK", "HDR-CSP-UNSAFE", "HDR-TECH-DISCLOSURE"} {
+		if !hasRule(findings, want) {
+			t.Errorf("expected finding %s, got %+v", want, findings)
+		}
+	}
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if origin := r.Header.Get("Origin"); origin != "" {
+			w.Header().Set("Access-Control-Allow-Origin", origin)
+			w.Header().Set("Access-Control-Allow-Credentials", "true")
+		}
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer srv.Close()
+
+	c := NewClient(ClientConfig{RateLimitDelay: 1 * time.Millisecond})
+	mainResp, err := c.Get(context.Background(), srv.URL)
+	if err != nil {
+		t.Fatalf("Get failed: %v", err)
+	}
+	corsFindings, corsWarnings := AuditCORSReflection(context.Background(), c, srv.URL, mainResp)
+	if len(corsWarnings) > 0 {
+		t.Fatalf("unexpected warnings: %v", corsWarnings)
+	}
+	if !hasRule(corsFindings, "CORS-REFLECT-CREDS") {
+		t.Fatalf("expected CORS-REFLECT-CREDS finding, got %+v", corsFindings)
+	}
+}
+
+func TestHTMLHygienePackageJSONAndNewSecrets(t *testing.T) {
+	rs, err := rules.LoadDefault()
+	if err != nil {
+		t.Fatalf("LoadDefault failed: %v", err)
+	}
+
+	htmlBody := []byte(`<html>
+		<script src="http://cdn.insecure.example/lib.js"></script>
+		<script src="https://cdn.jsdelivr.net/npm/pkg@1.0.0/dist/pkg.min.js"></script>
+	</html>`)
+	jsBundle := strings.Join([]string{
+		`const db = "postgres://admin:supersecretpass@db.internal-prod.local:5432/prod";`,
+		`const aws = "` + "AKIA" + `IOSFODNN7TESTKY9";`,
+		`const gh = "` + "ghp_" + `1234567890abcdef1234567890abcdef123456";`,
+		`const stripe = "` + "sk_" + "live_" + `51TestFakeSecretKey1234567890abcd";`,
+		`const resend = "` + "re_" + `TestFakeResendKey1234567890abcdef";`,
+	}, "\n")
+
+	res := AnalyzeScripts(rs, htmlBody, "https://example.com", []ScriptAsset{
+		{URL: "https://example.com/bundle.js", Path: "/bundle.js", Content: jsBundle},
+	})
+	for _, want := range []string{
+		"HTML-MIXED-CONTENT",
+		"JS-MISSING-SRI",
+		"SEC-DATABASE-URL",
+		"SEC-AWS-ACCESS-KEY",
+		"SEC-GITHUB-TOKEN",
+		"SEC-PROVIDER-SECRET-KEY",
+		"SEC-RESEND-KEY",
+	} {
+		if !hasRule(res.Findings, want) {
+			t.Errorf("expected finding %s, got %+v", want, res.Findings)
+		}
+	}
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/package.json" {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"name":"demo","dependencies":{"next":"14.0.0"}}`))
+			return
+		}
+		w.WriteHeader(http.StatusNotFound)
+	}))
+	defer srv.Close()
+
+	c := NewClient(ClientConfig{RateLimitDelay: 1 * time.Millisecond})
+	fileFindings, _ := AuditFilesAndSourceMaps(context.Background(), c, srv.URL, nil, nil)
+	if !hasRule(fileFindings, "FILE-PACKAGE-JSON") {
+		t.Errorf("expected FILE-PACKAGE-JSON finding, got %+v", fileFindings)
 	}
 }

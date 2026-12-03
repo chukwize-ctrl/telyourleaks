@@ -7,13 +7,19 @@ import (
 	"fmt"
 	"math"
 	"net/http"
+	"net/url"
 	"regexp"
 	"strings"
 
 	"github.com/telyourleaks/telyourleaks/internal/rules"
 )
 
-var entropyAssignRegex = regexp.MustCompile(`(?i)\b[a-z0-9_]*(?:api_?key|secret(?:_?key)?|auth_?token|access_?token|bearer_?token|private_?token)[a-z0-9_]*\b\s*[:=]\s*["']([A-Za-z0-9_/+=-]{20,128})["']`)
+var (
+	entropyAssignRegex    = regexp.MustCompile(`(?i)\b[a-z0-9_]*(?:api_?key|secret(?:_?key)?|auth_?token|access_?token|bearer_?token|private_?token)[a-z0-9_]*\b\s*[:=]\s*["']([A-Za-z0-9_/+=-]{20,128})["']`)
+	mixedContentScriptReg = regexp.MustCompile(`(?is)<script[^>]+src\s*=\s*["'](http://[^"']+)["']`)
+	mixedContentFormReg   = regexp.MustCompile(`(?is)<form[^>]+action\s*=\s*["'](http://[^"']+)["']`)
+	externalScriptTagReg  = regexp.MustCompile(`(?is)<script\b([^>]*\bsrc\s*=\s*["'](https?://[^"']+)["'][^>]*)>`)
+)
 
 // BaaSIndicators holds BaaS endpoints and public client tokens discovered in frontend assets.
 type BaaSIndicators struct {
@@ -60,6 +66,7 @@ func AnalyzeScripts(rs *rules.RuleSet, htmlBody []byte, baseURL string, scripts 
 	seenAnonKeys := make(map[string]struct{})
 	seenFirebase := make(map[string]struct{})
 
+	secretFindings := 0
 	addFinding := func(f Finding) {
 		key := f.RuleID + "|" + f.Location + "|" + f.Evidence
 		if _, ok := seenFindings[key]; ok {
@@ -67,6 +74,9 @@ func AnalyzeScripts(rs *rules.RuleSet, htmlBody []byte, baseURL string, scripts 
 		}
 		seenFindings[key] = struct{}{}
 		res.Findings = append(res.Findings, f)
+		if f.Module == "js_analyzer" && f.RuleID != "JS-MISSING-SRI" && f.RuleID != "HTML-MIXED-CONTENT" {
+			secretFindings++
+		}
 	}
 
 	for _, src := range sources {
@@ -188,7 +198,13 @@ func AnalyzeScripts(rs *rules.RuleSet, htmlBody []byte, baseURL string, scripts 
 		}
 	}
 
-	if len(res.Findings) == 0 {
+	if len(htmlBody) > 0 {
+		for _, f := range auditHTMLHygiene(baseURL, htmlBody) {
+			addFinding(f)
+		}
+	}
+
+	if secretFindings == 0 {
 		res.Findings = append(res.Findings, Finding{
 			RuleID:      "JS-PASS",
 			Module:      "js_analyzer",
@@ -200,6 +216,86 @@ func AnalyzeScripts(rs *rules.RuleSet, htmlBody []byte, baseURL string, scripts 
 	}
 
 	return res
+}
+
+func auditHTMLHygiene(baseURL string, htmlBody []byte) []Finding {
+	var findings []Finding
+	htmlStr := string(htmlBody)
+
+	if strings.HasPrefix(strings.ToLower(strings.TrimSpace(baseURL)), "https://") {
+		var mixedURL string
+		for _, re := range []*regexp.Regexp{mixedContentScriptReg, mixedContentFormReg} {
+			for _, m := range re.FindAllStringSubmatch(htmlStr, -1) {
+				if len(m) < 2 {
+					continue
+				}
+				u := strings.TrimSpace(m[1])
+				lowerU := strings.ToLower(u)
+				if strings.HasPrefix(lowerU, "http://localhost") || strings.HasPrefix(lowerU, "http://127.0.0.1") {
+					continue
+				}
+				mixedURL = u
+				break
+			}
+			if mixedURL != "" {
+				break
+			}
+		}
+		if mixedURL != "" {
+			findings = append(findings, Finding{
+				RuleID:      "HTML-MIXED-CONTENT",
+				Module:      "js_analyzer",
+				Title:       "Mixed Content HTTP pada Halaman HTTPS",
+				Severity:    SeverityMedium,
+				Location:    baseURL + " (HTML)",
+				Evidence:    mixedURL,
+				Description: "Halaman HTTPS memuat skrip atau mengirim form melalui HTTP biasa tanpa enkripsi TLS.",
+				Remediation: "Ubah seluruh URL skrip dan action form menjadi `https://` agar tidak rentan intersepsi MITM.",
+			})
+		}
+	}
+
+	baseParsed, err := url.Parse(baseURL)
+	if err == nil && baseParsed.Host != "" {
+		var missingSRI []string
+		seenCDN := make(map[string]struct{})
+		for _, m := range externalScriptTagReg.FindAllStringSubmatch(htmlStr, -1) {
+			if len(m) < 3 {
+				continue
+			}
+			attrs := strings.ToLower(m[1])
+			srcURL := strings.TrimSpace(m[2])
+			parsedSrc, parseErr := url.Parse(srcURL)
+			if parseErr != nil || parsedSrc.Host == "" || strings.EqualFold(parsedSrc.Host, baseParsed.Host) {
+				continue
+			}
+			if strings.Contains(attrs, "integrity=") || strings.Contains(attrs, "integrity ") {
+				continue
+			}
+			if _, ok := seenCDN[srcURL]; ok {
+				continue
+			}
+			seenCDN[srcURL] = struct{}{}
+			missingSRI = append(missingSRI, srcURL)
+			if len(missingSRI) >= 3 {
+				break
+			}
+		}
+		if len(missingSRI) > 0 {
+			findings = append(findings, Finding{
+				RuleID:      "JS-MISSING-SRI",
+				Module:      "js_analyzer",
+				Title:       "Skrip Eksternal (CDN) Dimuat Tanpa Subresource Integrity (SRI)",
+				Severity:    SeverityLow,
+				Location:    baseURL + " (HTML)",
+				Evidence:    strings.Join(missingSRI, ", "),
+				Description: "Skrip dari domain eksternal dimuat tanpa atribut `integrity`, sehingga perubahan skrip di CDN pihak ketiga akan langsung dieksekusi browser pengguna.",
+				Remediation: "Tambahkan atribut `integrity=\"sha384-...\"` dan `crossorigin=\"anonymous\"` pada tag `<script>` eksternal atau self-host aset tersebut.",
+			})
+		}
+	}
+
+	return findings
 }
 
 // AuditAIRoutes performs passive read-only GET checks on discovered AI API routes to inspect CORS & header hygiene.

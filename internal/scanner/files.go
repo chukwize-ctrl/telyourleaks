@@ -59,6 +59,15 @@ var sensitivePaths = []sensitivePathSpec{
 		validator:   looksLikeEnvFile,
 	},
 	{
+		path:        "/.env.development",
+		ruleID:      "FILE-ENV-DEV",
+		title:       "Berkas Environment (.env.development) Terekspos ke Publik",
+		severity:    SeverityCritical,
+		description: "Berkas `.env.development` dapat diakses publik dan berpotensi membocorkan kredensial staging atau API key internal.",
+		remediation: "Hapus berkas `.env.development` dari direktori web publik dan blokir akses ke seluruh file `.env*`.",
+		validator:   looksLikeEnvFile,
+	},
+	{
 		path:        "/.git/config",
 		ruleID:      "FILE-GIT-CONFIG",
 		title:       "Direktori Repositori Git (.git/config) Terekspos ke Publik",
@@ -66,6 +75,15 @@ var sensitivePaths = []sensitivePathSpec{
 		description: "Eksposur folder `.git` memungkinkan pihak luar mengunduh metadata repositori hingga merekonstruksi kode sumber.",
 		remediation: "Hapus direktori `.git` dari artefak deployment atau blokir seluruh path `/.git` di level web server.",
 		validator:   looksLikeGitConfig,
+	},
+	{
+		path:        "/package.json",
+		ruleID:      "FILE-PACKAGE-JSON",
+		title:       "Berkas Manifest Dependensi (package.json) Terekspos ke Publik",
+		severity:    SeverityMedium,
+		description: "Eksposur `package.json` mengungkap versi framework, library pihak ketiga, dan skrip internal yang mempermudah pencarian kerentanan spesifik.",
+		remediation: "Pastikan hanya folder build publik (`dist/` atau `.next/static`) yang disajikan ke web server dan blokir akses ke `/package.json`.",
+		validator:   looksLikePackageJSON,
 	},
 	{
 		path:        "/swagger.json",
@@ -431,6 +449,22 @@ func looksLikeOpenAPISpec(body []byte) bool {
 	_, hasOpenAPI := parsed["openapi"]
 	_, hasSwagger := parsed["swagger"]
 	return hasOpenAPI || hasSwagger
+}
+
+func looksLikePackageJSON(body []byte) bool {
+	var parsed map[string]any
+	if err := json.Unmarshal(body, &parsed); err != nil {
+		return false
+	}
+	if _, ok := parsed["dependencies"]; ok {
+		return true
+	}
+	if _, ok := parsed["devDependencies"]; ok {
+		return true
+	}
+	_, hasName := parsed["name"]
+	_, hasScripts := parsed["scripts"]
+	return hasName && hasScripts
 }
 
 func looksLikeSourceMap(body []byte) bool {

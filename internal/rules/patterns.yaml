@@ -50,6 +50,41 @@ secret_patterns:
     description: Nilai password atau secret signing key ditulis langsung di kode sisi klien.
     remediation: Pindahkan kredensial ke secret manager atau environment variable server-side dan ganti nilai yang sudah terpapar.
 
+  - id: SEC-DATABASE-URL
+    title: Connection String Database Beserta Kredensial Terekspos
+    severity: CRITICAL
+    pattern: '(?:postgres(?:ql)?|mongodb(?:\+srv)?|mysql|redis)://[^\s"''`:]+:[^\s"''`@]+@[^\s"''`]+'
+    description: URI koneksi database beserta username dan password terdeteksi pada aset publik sisi klien.
+    remediation: Hapus connection string dari frontend, rotasi password database segera, dan akses database hanya melalui backend API.
+
+  - id: SEC-AWS-ACCESS-KEY
+    title: AWS Access Key ID Terekspos di Sisi Klien
+    severity: CRITICAL
+    pattern: '\bAKIA[0-9A-Z]{16}\b'
+    description: AWS IAM Access Key ID (`AKIA...`) ditemukan pada aset frontend publik.
+    remediation: Nonaktifkan Access Key di AWS IAM Console, audit CloudTrail, dan gunakan IAM Roles atau Cognito temporary credentials.
+
+  - id: SEC-GITHUB-TOKEN
+    title: GitHub Personal / App Access Token Terekspos di Sisi Klien
+    severity: CRITICAL
+    pattern: '\b(?:(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{36,}|github_pat_[A-Za-z0-9_]{22,})\b'
+    description: Token autentikasi GitHub ditemukan di kode sisi klien yang dapat memberikan akses ke repositori privat atau workflow CI/CD.
+    remediation: Cabut token melalui GitHub Developer Settings segera dan pindahkan integrasi GitHub ke server backend.
+
+  - id: SEC-PROVIDER-SECRET-KEY
+    title: Live Secret Key Penyedia Pembayaran/Auth (Stripe/Clerk) Terekspos
+    severity: CRITICAL
+    pattern: '\bsk_live_[A-Za-z0-9]{24,}\b'
+    description: Secret key produksi (`sk_live_...`) ditemukan di bundle frontend, yang seharusnya hanya berada di server.
+    remediation: Segera roll/rotasi secret key di dashboard penyedia dan gunakan hanya `pk_live_` atau `pk_test_` di frontend.
+
+  - id: SEC-RESEND-KEY
+    title: Resend Email API Key Terekspos di Sisi Klien
+    severity: HIGH
+    pattern: '\bre_[A-Za-z0-9_]{24,}\b'
+    description: Kunci API layanan email Resend terdeteksi di sisi klien dan dapat disalahgunakan untuk mengirim email phishing mengatasnamakan domain Anda.
+    remediation: Rotasi Resend API key dan pindahkan pengiriman email ke server-side route.
+
 ai_endpoint_patterns:
   - id: AI-ROUTE-REF
     pattern: '["''`](/api/(?:chat|generate|completion|completions|ai|openai|assistant|llm)[a-zA-Z0-9/_-]*)["''`]'

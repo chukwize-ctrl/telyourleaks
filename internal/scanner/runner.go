@@ -41,8 +41,21 @@ func RunAudit(ctx context.Context, client *Client, rs *rules.RuleSet, targetURL 
 		result.Warnings = append(result.Warnings, fmt.Sprintf("kalibrasi 404 tidak lengkap: %v", err))
 	}
 
-	// 2. Modul 5 & CORS: Security Headers, CORS & Cookie Hardening.
-	result.Findings = append(result.Findings, AuditHeaders(mainResp)...)
+	// 2. Modul 5 & CORS: Security Headers, CORS, Reflection & Cookie Hardening.
+	headerFindings := AuditHeaders(mainResp)
+	corsReflectFindings, corsWarnings := AuditCORSReflection(ctx, client, mainResp.URL, mainResp)
+	result.Warnings = append(result.Warnings, corsWarnings...)
+	if len(corsReflectFindings) > 0 {
+		for _, f := range headerFindings {
+			if f.RuleID == "CORS-PASS" {
+				continue
+			}
+			result.Findings = append(result.Findings, f)
+		}
+		result.Findings = append(result.Findings, corsReflectFindings...)
+	} else {
+		result.Findings = append(result.Findings, headerFindings...)
+	}
 	notify("Memindai HTTP Security Headers & CORS")
 
 	// 3. Extract & fetch same-origin JavaScript assets once for both source maps & secret scanning.

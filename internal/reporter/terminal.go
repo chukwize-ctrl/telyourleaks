@@ -151,6 +151,16 @@ func RenderTerminalReport(w io.Writer, report scorer.Report, theme Theme) {
 			fmt.Fprintf(w, "    %s %s\n", theme.Muted.Render("Bukti  :"), theme.Value.Render(f.Evidence))
 		}
 		if string(f.Severity) != "PASS" {
+			if f.Component != "" {
+				compText := f.Component
+				if f.OWASP != "" {
+					compText = fmt.Sprintf("%s [%s]", f.Component, f.OWASP)
+				}
+				fmt.Fprintf(w, "    %s %s\n", theme.Muted.Render("Bagian :"), theme.Value.Render(compText))
+			}
+			if f.AttackVector != "" {
+				fmt.Fprintf(w, "    %s %s\n", theme.Muted.Render("Vektor :"), theme.Value.Render(f.AttackVector))
+			}
 			if f.Description != "" {
 				fmt.Fprintf(w, "    %s %s\n", theme.Muted.Render("Dampak :"), theme.Value.Render(f.Description))
 			}

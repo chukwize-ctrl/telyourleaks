@@ -87,11 +87,29 @@ func RenderSARIF(w io.Writer, report scorer.Report) error {
 			if f.FixSnippet != "" {
 				helpText = strings.TrimSpace(helpText + "\n\n" + f.FixSnippet)
 			}
+			fullDesc := f.Description
+			var metaParts []string
+			if f.Component != "" {
+				metaParts = append(metaParts, "Bagian Rentan: "+f.Component)
+			}
+			if f.OWASP != "" {
+				metaParts = append(metaParts, "Referensi: "+f.OWASP)
+			}
+			if f.AttackVector != "" {
+				metaParts = append(metaParts, "Vektor Serangan: "+f.AttackVector)
+			}
+			if len(metaParts) > 0 {
+				if fullDesc != "" {
+					fullDesc += "\n\n"
+				}
+				fullDesc += strings.Join(metaParts, "\n")
+			}
+
 			rulesMap[f.RuleID] = sarifRule{
 				ID:               f.RuleID,
 				Name:             f.Title,
 				ShortDescription: sarifMessage{Text: f.Title},
-				FullDescription:  sarifMessage{Text: f.Description},
+				FullDescription:  sarifMessage{Text: fullDesc},
 				Help:             sarifMessage{Text: helpText},
 				DefaultConfig:    sarifRuleDefault{Level: level},
 			}

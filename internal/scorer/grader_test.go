@@ -34,6 +34,12 @@ func TestBuildReportScoreGradeSortAndEnrichment(t *testing.T) {
 	if report.Findings[0].FixSnippet == "" {
 		t.Fatalf("expected FixSnippet enrichment for SMAP-EXPOSED")
 	}
+	if report.Findings[0].Component == "" || report.Findings[0].AttackVector == "" || report.Findings[0].OWASP == "" {
+		t.Fatalf("expected Component, AttackVector, and OWASP enrichment for SMAP-EXPOSED, got %+v", report.Findings[0])
+	}
+	if report.Findings[3].Component != "" || report.Findings[3].AttackVector != "" {
+		t.Fatalf("expected PASS finding not to have vulnerability Component/AttackVector, got %+v", report.Findings[3])
+	}
 }
 
 func TestScoreClampingAndGrades(t *testing.T) {
