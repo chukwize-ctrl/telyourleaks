@@ -4,11 +4,11 @@
 
 <br/>
 
-[![Go Version](https://img.shields.io/badge/Go-1.21%2B-E31E24?style=for-the-badge&logo=go&logoColor=white)](https://go.dev/)
-[![Release](https://img.shields.io/github/v/release/chukwize-ctrl/telyourleaks?style=for-the-badge&color=E31E24&label=RELEASE)](https://github.com/chukwize-ctrl/telyourleaks/releases)
-[![CI](https://img.shields.io/github/actions/workflow/status/chukwize-ctrl/telyourleaks/ci.yml?style=for-the-badge&color=E31E24&label=CI%20TESTS)](https://github.com/chukwize-ctrl/telyourleaks/actions)
-[![License: MIT](https://img.shields.io/badge/License-MIT-B91C1C?style=for-the-badge)](LICENSE)
-[![Security Audit](https://img.shields.io/badge/Mode-Non--Intrusive%20Read--Only-DC2626?style=for-the-badge)](#fitur-utama-5-modul-audit-pasif)
+[![Go Version](https://img.shields.io/badge/Go-1.21%2B-09090B?style=flat-square&logo=go&logoColor=white&labelColor=E31E24)](https://go.dev/)
+[![CI](https://img.shields.io/github/actions/workflow/status/chukwize-ctrl/telyourleaks/ci.yml?style=flat-square&label=CI%20TESTS&labelColor=E31E24&color=09090B)](https://github.com/chukwize-ctrl/telyourleaks/actions)
+[![License: MIT](https://img.shields.io/badge/License-MIT-09090B?style=flat-square&labelColor=E31E24)](LICENSE)
+[![Security Audit](https://img.shields.io/badge/Mode-Read--Only%20Audit-09090B?style=flat-square&labelColor=E31E24)](#fitur-utama-5-modul-audit-pasif)
+[![SARIF](https://img.shields.io/badge/Export-SARIF%20%7C%20JSON%20%7C%20MD-09090B?style=flat-square&labelColor=E31E24)](#-integrasi-cicd--github-security)
 
 **CLI audit keamanan defensif, cepat, dan non-destruktif (*read-only*)** untuk mendeteksi kebocoran kredensial, *source maps*, serta miskonfigurasi aplikasi web modern (*Next.js, Vite, React, Supabase, Firebase, dan AI apps*) sebelum maupun sesudah *deployment*.
 

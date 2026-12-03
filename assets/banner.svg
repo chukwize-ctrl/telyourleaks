@@ -1,59 +1,170 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 280" width="1200" height="280" role="img" aria-label="TelYourLeaks Banner">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 360" width="1200" height="360" role="img" aria-label="TelYourLeaks Animated Banner">
   <defs>
-    <linearGradient id="bgGrad" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#0B1120"/>
-      <stop offset="60%" stop-color="#111827"/>
-      <stop offset="100%" stop-color="#1F0B10"/>
+    <linearGradient id="canvasBg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#09090B"/>
+      <stop offset="65%" stop-color="#0C0C10"/>
+      <stop offset="100%" stop-color="#17090D"/>
     </linearGradient>
-    <linearGradient id="redGrad" x1="0%" y1="0%" x2="100%" y2="0%">
-      <stop offset="0%" stop-color="#E31E24"/>
-      <stop offset="100%" stop-color="#FF4D52"/>
+
+    <radialGradient id="redGlow" cx="78%" cy="48%" r="45%">
+      <stop offset="0%" stop-color="#E31E24" stop-opacity="0.18"/>
+      <stop offset="60%" stop-color="#E31E24" stop-opacity="0.04"/>
+      <stop offset="100%" stop-color="#E31E24" stop-opacity="0"/>
+    </radialGradient>
+
+    <linearGradient id="scanSweep" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#E31E24" stop-opacity="0"/>
+      <stop offset="50%" stop-color="#E31E24" stop-opacity="0.14"/>
+      <stop offset="92%" stop-color="#E31E24" stop-opacity="0.38"/>
+      <stop offset="100%" stop-color="#FF4D52" stop-opacity="0.85"/>
     </linearGradient>
-    <pattern id="grid" width="32" height="32" patternUnits="userSpaceOnUse">
-      <path d="M 32 0 L 0 0 0 32" fill="none" stroke="#E31E24" stroke-opacity="0.08" stroke-width="1"/>
+
+    <pattern id="dotGrid" width="24" height="24" patternUnits="userSpaceOnUse">
+      <circle cx="2" cy="2" r="1" fill="#27272A" fill-opacity="0.65"/>
     </pattern>
+
+    <clipPath id="termClip">
+      <rect x="612" y="80" width="532" height="236" rx="0"/>
+    </clipPath>
+
+    <clipPath id="termHeaderClip">
+      <rect x="612" y="44" width="532" height="272" rx="12"/>
+    </clipPath>
   </defs>
 
-  <!-- Card Container -->
-  <rect x="4" y="4" width="1192" height="272" rx="18" fill="url(#bgGrad)" stroke="#E31E24" stroke-opacity="0.55" stroke-width="2"/>
-  <rect x="4" y="4" width="1192" height="272" rx="18" fill="url(#grid)"/>
+  <!-- Main Obsidian Canvas -->
+  <rect x="2" y="2" width="1196" height="356" rx="14" fill="url(#canvasBg)" stroke="#27272A" stroke-width="1.5"/>
+  <rect x="2" y="2" width="1196" height="356" rx="14" fill="url(#dotGrid)"/>
+  <rect x="2" y="2" width="1196" height="356" rx="14" fill="url(#redGlow)"/>
 
-  <!-- Left Crimson Accent Strip -->
-  <rect x="4" y="4" width="12" height="272" rx="6" fill="url(#redGrad)"/>
-
-  <!-- Top-Right Corner Tech Glow -->
-  <circle cx="1100" cy="60" r="140" fill="#E31E24" fill-opacity="0.08"/>
-
-  <!-- Shield + Scan Emblem -->
-  <g transform="translate(68, 62)">
-    <rect x="0" y="0" width="144" height="144" rx="22" fill="#180D12" stroke="#E31E24" stroke-width="2"/>
-    <path d="M72 24 L114 40 V74 C114 99 95 117 72 124 C49 117 30 99 30 74 V40 Z" fill="#E31E24" fill-opacity="0.16" stroke="#E31E24" stroke-width="3.5" stroke-linejoin="round"/>
-    <circle cx="72" cy="72" r="16" fill="none" stroke="#F8FAFC" stroke-width="3"/>
-    <path d="M72 56 V44 M72 100 V88 M56 72 H44 M100 72 H88" stroke="#E31E24" stroke-width="3" stroke-linecap="round"/>
-    <circle cx="72" cy="72" r="5" fill="#E31E24"/>
+  <!-- Precision Corner Registration Ticks -->
+  <g stroke="#E31E24" stroke-width="1.75" fill="none" stroke-opacity="0.85">
+    <path d="M18 32 V18 H32"/>
+    <path d="M1168 18 H1182 V32"/>
+    <path d="M18 328 V342 H32"/>
+    <path d="M1168 342 H1182 V328"/>
   </g>
 
-  <!-- Title & Tagline -->
-  <text x="246" y="114" font-family="Segoe UI, Inter, system-ui, -apple-system, sans-serif" font-size="62" font-weight="800" letter-spacing="-1">
-    <tspan fill="#F8FAFC">TelYour</tspan><tspan fill="#E31E24">Leaks</tspan>
+  <!-- LEFT COLUMN: Typography & Telemetry -->
+  <!-- Live Status Eyebrow -->
+  <circle cx="62" cy="68" r="4" fill="#E31E24">
+    <animate attributeName="opacity" values="1;0.35;1" dur="1.8s" repeatCount="indefinite"/>
+  </circle>
+  <circle cx="62" cy="68" r="4" fill="none" stroke="#E31E24" stroke-width="1.5">
+    <animate attributeName="r" values="4;12" dur="1.8s" repeatCount="indefinite"/>
+    <animate attributeName="opacity" values="0.75;0" dur="1.8s" repeatCount="indefinite"/>
+  </circle>
+  <text x="78" y="72" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="12" font-weight="600" letter-spacing="1.8" fill="#A1A1AA">
+    NON-INTRUSIVE EXPOSURE AUDITOR
   </text>
 
-  <text x="248" y="156" font-family="Segoe UI, Inter, system-ui, -apple-system, sans-serif" font-size="22" font-weight="500" fill="#CBD5E1">
-    Vibe-Code &amp; Modern Web Exposure Auditor for Developers
+  <!-- Wordmark -->
+  <text x="54" y="146" font-family="Inter, Segoe UI, system-ui, -apple-system, sans-serif" font-size="66" font-weight="800" letter-spacing="-2">
+    <tspan fill="#FAFAFA">TelYour</tspan><tspan fill="#E31E24">Leaks</tspan>
   </text>
 
-  <!-- Feature Pills -->
-  <g transform="translate(248, 184)" font-family="Consolas, ui-monospace, monospace" font-size="14" font-weight="700">
-    <rect x="0" y="0" width="166" height="34" rx="8" fill="#E31E24"/>
-    <text x="83" y="22" text-anchor="middle" fill="#FFFFFF">READ-ONLY AUDIT</text>
+  <!-- Subtitle -->
+  <text x="56" y="188" font-family="Inter, Segoe UI, system-ui, -apple-system, sans-serif" font-size="17" font-weight="400" fill="#D4D4D8">
+    Catch exposed keys, .js.map bundles, CORS &amp; BaaS
+  </text>
+  <text x="56" y="214" font-family="Inter, Segoe UI, system-ui, -apple-system, sans-serif" font-size="17" font-weight="400" fill="#A1A1AA">
+    misconfigurations before your vibe-coded app ships.
+  </text>
 
-    <rect x="180" y="0" width="186" height="34" rx="8" fill="#1E293B" stroke="#E31E24" stroke-width="1.5"/>
-    <text x="273" y="22" text-anchor="middle" fill="#F8FAFC">5 SECURITY MODULES</text>
+  <!-- Hairline Divider -->
+  <line x1="56" y1="252" x2="544" y2="252" stroke="#27272A" stroke-width="1"/>
+  <line x1="56" y1="252" x2="148" y2="252" stroke="#E31E24" stroke-width="2"/>
 
-    <rect x="380" y="0" width="214" height="34" rx="8" fill="#1E293B" stroke="#64748B" stroke-width="1.5"/>
-    <text x="487" y="22" text-anchor="middle" fill="#E2E8F0">SARIF • JSON • MARKDOWN</text>
+  <!-- Minimal Monospace Spec Strip -->
+  <text x="56" y="290" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="12.5" font-weight="600" letter-spacing="0.8">
+    <tspan fill="#E31E24">READ-ONLY</tspan>
+    <tspan fill="#52525B">  /  </tspan>
+    <tspan fill="#E4E4E7">5 MODULES</tspan>
+    <tspan fill="#52525B">  /  </tspan>
+    <tspan fill="#E4E4E7">404 CALIBRATED</tspan>
+    <tspan fill="#52525B">  /  </tspan>
+    <tspan fill="#A1A1AA">SARIF • JSON • MD</tspan>
+  </text>
 
-    <rect x="608" y="0" width="118" height="34" rx="8" fill="#1E293B" stroke="#E31E24" stroke-width="1.5"/>
-    <text x="667" y="22" text-anchor="middle" fill="#FCA5A5">v1.0.0</text>
+  <!-- RIGHT COLUMN: Animated Live Terminal Card -->
+  <g clip-path="url(#termHeaderClip)">
+    <rect x="612" y="44" width="532" height="272" rx="12" fill="#0F0F14"/>
+    <!-- Top Crimson Accent Bar -->
+    <rect x="612" y="44" width="532" height="2.5" fill="#E31E24"/>
+    <!-- Terminal Header -->
+    <rect x="612" y="46.5" width="532" height="33.5" fill="#14141B"/>
+    <line x1="612" y1="80" x2="1144" y2="80" stroke="#27272A" stroke-width="1"/>
+  </g>
+  <rect x="612" y="44" width="532" height="272" rx="12" fill="none" stroke="#27272A" stroke-width="1.5"/>
+
+  <!-- Window Controls & Title -->
+  <circle cx="634" cy="63" r="5" fill="#E31E24"/>
+  <circle cx="652" cy="63" r="5" fill="#3F3F46"/>
+  <circle cx="670" cy="63" r="5" fill="#3F3F46"/>
+  <text x="878" y="67" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11.5" fill="#71717A">
+    telyourleaks — audit session
+  </text>
+
+  <!-- Terminal Body Lines -->
+  <g font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="13">
+    <!-- Command Line -->
+    <text x="634" y="108">
+      <tspan fill="#E31E24" font-weight="700">$</tspan>
+      <tspan fill="#F4F4F5"> telyourleaks scan https://app.vercel.app</tspan>
+    </text>
+    <!-- Blinking Block Cursor -->
+    <rect x="936" y="96" width="8" height="15" rx="1" fill="#E31E24">
+      <animate attributeName="opacity" values="1;1;0;0" keyTimes="0;0.49;0.5;1" dur="1.1s" repeatCount="indefinite"/>
+    </rect>
+
+    <!-- Calibration Line -->
+    <text x="634" y="138" fill="#71717A">
+      [&gt;] Baseline 404 calibrated .......... <tspan fill="#22C55E" font-weight="700">READY</tspan>
+    </text>
+
+    <!-- Finding 1: CRITICAL -->
+    <g>
+      <animate attributeName="opacity" values="0.72;1;0.72" dur="2.6s" repeatCount="indefinite"/>
+      <rect x="634" y="154" width="76" height="20" rx="4" fill="#E31E24" fill-opacity="0.18" stroke="#E31E24" stroke-opacity="0.6" stroke-width="1"/>
+      <text x="672" y="168" text-anchor="middle" font-size="11" font-weight="700" fill="#FCA5A5">CRITICAL</text>
+      <text x="722" y="168" fill="#F4F4F5">/_next/static/chunks/main.js.map</text>
+    </g>
+
+    <!-- Finding 2: CRITICAL -->
+    <g>
+      <animate attributeName="opacity" values="1;0.72;1" dur="2.6s" repeatCount="indefinite"/>
+      <rect x="634" y="182" width="76" height="20" rx="4" fill="#E31E24" fill-opacity="0.18" stroke="#E31E24" stroke-opacity="0.6" stroke-width="1"/>
+      <text x="672" y="196" text-anchor="middle" font-size="11" font-weight="700" fill="#FCA5A5">CRITICAL</text>
+      <text x="722" y="196" fill="#F4F4F5">OPENAI_KEY  <tspan fill="#A1A1AA">sk-pro****GhIj</tspan></text>
+    </g>
+
+    <!-- Finding 3: HIGH -->
+    <rect x="634" y="210" width="76" height="20" rx="4" fill="#F97316" fill-opacity="0.15" stroke="#F97316" stroke-opacity="0.55" stroke-width="1"/>
+    <text x="672" y="224" text-anchor="middle" font-size="11" font-weight="700" fill="#FDBA74">HIGH</text>
+    <text x="722" y="224" fill="#E4E4E7">CORS  <tspan fill="#A1A1AA">Access-Control-Allow-Origin: *</tspan></text>
+
+    <!-- Finding 4: PASS -->
+    <rect x="634" y="238" width="76" height="20" rx="4" fill="#22C55E" fill-opacity="0.14" stroke="#22C55E" stroke-opacity="0.5" stroke-width="1"/>
+    <text x="672" y="252" text-anchor="middle" font-size="11" font-weight="700" fill="#86EFAC">PASS</text>
+    <text x="722" y="252" fill="#A1A1AA">.env &amp; .git/config protected</text>
+
+    <!-- Footer Score Bar -->
+    <line x1="634" y1="274" x2="1122" y2="274" stroke="#27272A" stroke-width="1"/>
+    <text x="634" y="297" font-size="12" fill="#A1A1AA">
+      SCORE <tspan fill="#FAFAFA" font-weight="700">37/100</tspan>  •  GRADE <tspan fill="#E31E24" font-weight="700">F</tspan>
+    </text>
+
+    <!-- Animated Meter Bar -->
+    <rect x="860" y="288" width="262" height="8" rx="4" fill="#18181B" stroke="#27272A" stroke-width="1"/>
+    <rect x="860" y="288" width="97" height="8" rx="4" fill="#E31E24">
+      <animate attributeName="width" values="24;97;97;24" keyTimes="0;0.3;0.85;1" dur="5s" repeatCount="indefinite"/>
+    </rect>
+  </g>
+
+  <!-- Sweeping Crimson Laser Scanline inside Terminal Body -->
+  <g clip-path="url(#termClip)">
+    <rect x="612" y="44" width="532" height="32" fill="url(#scanSweep)">
+      <animateTransform attributeName="transform" type="translate" from="0 0" to="0 280" dur="4.2s" repeatCount="indefinite"/>
+    </rect>
   </g>
 </svg>
