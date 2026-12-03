@@ -107,3 +107,20 @@ func TestRenderSARIFReport(t *testing.T) {
 		t.Fatalf("unexpected SARIF result: %+v", doc.Runs[0].Results[0])
 	}
 }
+
+func TestRenderSARIFCleanReportHasEmptyResultsArray(t *testing.T) {
+	cleanReport := scorer.BuildReport("1.0.0", &scanner.ScanResult{
+		Target: "https://clean.example.com",
+		Findings: []scanner.Finding{
+			{RuleID: "FILE-PASS", Module: "files", Title: "Clean", Severity: scanner.SeverityPass},
+		},
+	})
+
+	var buf bytes.Buffer
+	if err := RenderSARIF(&buf, cleanReport); err != nil {
+		t.Fatalf("RenderSARIF failed: %v", err)
+	}
+	if !strings.Contains(buf.String(), `"results": []`) {
+		t.Fatalf("expected SARIF results to serialize as [] instead of null, got:\n%s", buf.String())
+	}
+}

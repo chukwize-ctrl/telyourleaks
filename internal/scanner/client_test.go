@@ -12,12 +12,16 @@ import (
 
 func TestNewClientAppliesSafetyCaps(t *testing.T) {
 	c := NewClient(ClientConfig{
-		Timeout:        30 * time.Second,
+		Timeout:        120 * time.Second,
 		MaxConcurrency: 50,
 	})
 
-	if c.httpClient.Timeout != DefaultTimeout {
-		t.Fatalf("expected timeout capped at %v, got %v", DefaultTimeout, c.httpClient.Timeout)
+	if c.httpClient.Timeout != MaxTimeout {
+		t.Fatalf("expected timeout capped at %v, got %v", MaxTimeout, c.httpClient.Timeout)
+	}
+	def := NewClient(ClientConfig{})
+	if def.httpClient.Timeout != DefaultTimeout {
+		t.Fatalf("expected default timeout %v, got %v", DefaultTimeout, def.httpClient.Timeout)
 	}
 	if c.MaxConcurrency() != DefaultMaxConcurrency {
 		t.Fatalf("expected concurrency capped at %d, got %d", DefaultMaxConcurrency, c.MaxConcurrency())
@@ -186,5 +190,39 @@ func TestClientHandlesCookieHandshakeRedirects(t *testing.T) {
 	}
 	if resp.StatusCode != http.StatusOK || string(resp.Body) != "<html>ok</html>" {
 		t.Fatalf("unexpected response after handshake: %+v", resp)
+	}
+}
+
+func TestIsCustom404HandlesDynamicHTMLSizeSimilarity(t *testing.T) {
+	baseline := &Baseline404{
+		ProbePath:      "/telyourleaks-not-found-check-1234",
+		StatusCode:     http.StatusOK,
+		Length:         200,
+		SHA256:         "aaa",
+		NormalizedHash: "bbb",
+		ContentType:    "text/html; charset=utf-8",
+	}
+
+	dynamic404 := &Response{
+		Path:        "/.env",
+		StatusCode:  http.StatusOK,
+		ContentType: "text/html; charset=utf-8",
+		Length:      232,
+		SHA256:      "different-nonce-hash",
+		Body:        []byte("<html><script nonce='xyz123'>404</script></html>"),
+	}
+	if !baseline.IsCustom404(dynamic404, "/.env") {
+		t.Fatalf("expected dynamic HTML page with similar length to be detected as Custom 404")
+	}
+
+	realJSON := &Response{
+		Path:        "/swagger.json",
+		StatusCode:  http.StatusOK,
+		ContentType: "application/json",
+		Length:      200,
+		SHA256:      "json-hash",
+	}
+	if baseline.IsCustom404(realJSON, "/swagger.json") {
+		t.Fatalf("expected JSON response NOT to match HTML Custom 404 similarity")
 	}
 }

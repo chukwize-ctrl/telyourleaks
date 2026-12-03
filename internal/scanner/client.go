@@ -17,8 +17,10 @@ import (
 )
 
 const (
-	// DefaultTimeout is the maximum duration for a single HTTP request.
-	DefaultTimeout = 10 * time.Second
+	// DefaultTimeout is the default maximum duration for a single HTTP request (including redirects & body read).
+	DefaultTimeout = 20 * time.Second
+	// MaxTimeout is the hard upper bound allowed for per-request HTTP timeout.
+	MaxTimeout = 60 * time.Second
 	// DefaultRateLimitDelay enforces a polite pause between consecutive requests.
 	DefaultRateLimitDelay = 150 * time.Millisecond
 	// DefaultMaxConcurrency caps simultaneous in-flight requests to avoid overloading targets.
@@ -26,7 +28,7 @@ const (
 	// DefaultMaxBodyBytes bounds response reads to protect memory on large assets.
 	DefaultMaxBodyBytes int64 = 5 * 1024 * 1024
 	// DefaultUserAgent identifies TelYourLeaks transparently during read-only audits.
-	DefaultUserAgent = "TelYourLeaks-Security-Auditor/1.0 (+https://github.com/telyourleaks/telyourleaks)"
+	DefaultUserAgent = "TelYourLeaks-Security-Auditor/1.0 (+https://github.com/chukwize-ctrl/telyourleaks)"
 )
 
 // ClientConfig configures the safe, read-only HTTP client behavior.
@@ -78,8 +80,10 @@ type Client struct {
 // NewClient creates a safe HTTP client applying PRD limits when fields are unset or exceed caps.
 func NewClient(cfg ClientConfig) *Client {
 	timeout := cfg.Timeout
-	if timeout <= 0 || timeout > DefaultTimeout {
+	if timeout <= 0 {
 		timeout = DefaultTimeout
+	} else if timeout > MaxTimeout {
+		timeout = MaxTimeout
 	}
 
 	delay := cfg.RateLimitDelay
@@ -105,9 +109,17 @@ func NewClient(cfg ClientConfig) *Client {
 	httpClient := cfg.HTTPClient
 	if httpClient == nil {
 		jar, _ := cookiejar.New(nil)
+		transport := http.DefaultTransport.(*http.Transport).Clone()
+		tlsTimeout := timeout
+		if tlsTimeout > 15*time.Second {
+			tlsTimeout = 15 * time.Second
+		}
+		transport.TLSHandshakeTimeout = tlsTimeout
+		transport.ResponseHeaderTimeout = timeout
 		httpClient = &http.Client{
-			Timeout: timeout,
-			Jar:     jar,
+			Timeout:   timeout,
+			Jar:       jar,
+			Transport: transport,
 			CheckRedirect: func(req *http.Request, via []*http.Request) error {
 				if len(via) >= 10 {
 					return errors.New("stopped after 10 redirects")
@@ -277,6 +289,24 @@ func (b *Baseline404) IsCustom404(resp *Response, requestedPath string) bool {
 	}
 	if normPath != "" && normalizedBodyHash(resp.Body, normPath) == b.NormalizedHash {
 		return true
+	}
+
+	// Handle dynamic Custom 404 HTML pages (e.g. nonces, request IDs, timestamps) via HTML size similarity.
+	if b.StatusCode == http.StatusOK &&
+		strings.Contains(strings.ToLower(b.ContentType), "text/html") &&
+		strings.Contains(strings.ToLower(resp.ContentType), "text/html") &&
+		b.Length > 0 {
+		diff := resp.Length - b.Length
+		if diff < 0 {
+			diff = -diff
+		}
+		tolerance := b.Length / 20
+		if tolerance < 128 {
+			tolerance = 128
+		}
+		if diff <= tolerance {
+			return true
+		}
 	}
 
 	return false

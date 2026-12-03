@@ -116,6 +116,7 @@ func AnalyzeScripts(rs *rules.RuleSet, htmlBody []byte, baseURL string, scripts 
 						Remediation: "Segera rotasi `service_role` key di Supabase Dashboard dan gunakan hanya `anon` key di sisi klien.",
 					})
 				case "anon":
+					seenSecrets[token] = struct{}{}
 					if _, ok := seenAnonKeys[token]; !ok {
 						seenAnonKeys[token] = struct{}{}
 						res.BaaSIndicators.SupabaseAnonKeys = append(res.BaaSIndicators.SupabaseAnonKeys, token)
@@ -133,7 +134,7 @@ func AnalyzeScripts(rs *rules.RuleSet, htmlBody []byte, baseURL string, scripts 
 			if _, alreadyCaught := seenSecrets[candidate]; alreadyCaught {
 				continue
 			}
-			if isLikelyPlaceholder(candidate) || strings.HasPrefix(candidate, "http") {
+			if isLikelyPlaceholder(candidate) || isIgnorableEntropyValue(candidate) {
 				continue
 			}
 			if shannonEntropy(candidate) >= 4.2 {
@@ -187,11 +188,22 @@ func AnalyzeScripts(rs *rules.RuleSet, htmlBody []byte, baseURL string, scripts 
 		}
 	}
 
+	if len(res.Findings) == 0 {
+		res.Findings = append(res.Findings, Finding{
+			RuleID:      "JS-PASS",
+			Module:      "js_analyzer",
+			Title:       "Tidak Ditemukan Kebocoran Kunci/Secret pada Aset Klien",
+			Severity:    SeverityPass,
+			Location:    baseURL,
+			Description: "Pemindaian pola regex, JWT, dan entropi pada HTML serta skrip JS tidak menemukan kredensial privat yang terekspos.",
+		})
+	}
+
 	return res
 }
 
 // AuditAIRoutes performs passive read-only GET checks on discovered AI API routes to inspect CORS & header hygiene.
-func AuditAIRoutes(ctx context.Context, client *Client, baseURL string, routes []string) ([]Finding, []string) {
+func AuditAIRoutes(ctx context.Context, client *Client, baseURL string, baseline *Baseline404, routes []string) ([]Finding, []string) {
 	if client == nil || len(routes) == 0 {
 		return nil, nil
 	}
@@ -218,7 +230,7 @@ func AuditAIRoutes(ctx context.Context, client *Client, baseURL string, routes [
 			continue
 		}
 		resp := resps[i]
-		if resp == nil {
+		if resp == nil || baseline.IsCustom404(resp, route) {
 			continue
 		}
 
@@ -293,6 +305,30 @@ func maskSecret(s string) string {
 		suffixLen = 3
 	}
 	return s[:prefixLen] + "****" + s[len(s)-suffixLen:]
+}
+
+func isIgnorableEntropyValue(s string) bool {
+	lower := strings.ToLower(strings.TrimSpace(s))
+	if strings.HasPrefix(lower, "pk_test_") ||
+		strings.HasPrefix(lower, "pk_live_") ||
+		strings.HasPrefix(lower, "/") ||
+		strings.HasPrefix(lower, "http") {
+		return true
+	}
+
+	hasLetter := false
+	hasDigit := false
+	for _, r := range s {
+		if (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') {
+			hasLetter = true
+		} else if r >= '0' && r <= '9' {
+			hasDigit = true
+		}
+		if hasLetter && hasDigit {
+			return false
+		}
+	}
+	return true
 }
 
 func isLikelyPlaceholder(s string) bool {

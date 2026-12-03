@@ -23,6 +23,7 @@ var (
 	outputFile     string
 	failOnLevel    string
 	rateLimitDelay time.Duration
+	requestTimeout time.Duration
 )
 
 var (
@@ -47,6 +48,7 @@ func init() {
 	scanCmd.Flags().StringVarP(&outputFile, "output", "o", "", "Simpan laporan hasil audit ke path berkas tertentu")
 	scanCmd.Flags().StringVar(&failOnLevel, "fail-on", "", "Keluar dengan exit code 1 jika ada temuan minimal pada severity ini (critical|high|medium|low)")
 	scanCmd.Flags().DurationVar(&rateLimitDelay, "rate-limit", scanner.DefaultRateLimitDelay, "Jeda antar permintaan HTTP agar target tidak terbebani")
+	scanCmd.Flags().DurationVar(&requestTimeout, "timeout", scanner.DefaultTimeout, "Batas waktu per permintaan HTTP (maksimal 60s)")
 	rootCmd.AddCommand(scanCmd)
 }
 
@@ -72,6 +74,7 @@ func runScan(cmd *cobra.Command, args []string) error {
 	}
 
 	client := scanner.NewClient(scanner.ClientConfig{
+		Timeout:        requestTimeout,
 		RateLimitDelay: rateLimitDelay,
 	})
 
@@ -87,7 +90,11 @@ func runScan(cmd *cobra.Command, args []string) error {
 		}
 	}
 
-	ctx, cancel := context.WithTimeout(cmd.Context(), 2*time.Minute)
+	totalTimeout := requestTimeout * 6
+	if totalTimeout < 3*time.Minute {
+		totalTimeout = 3 * time.Minute
+	}
+	ctx, cancel := context.WithTimeout(cmd.Context(), totalTimeout)
 	defer cancel()
 
 	scanRes, err := scanner.RunAudit(ctx, client, rs, targetURL, progressCb)

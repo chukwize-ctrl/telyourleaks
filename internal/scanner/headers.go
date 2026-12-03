@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"time"
 )
 
 // AuditHeaders evaluates HTTP security headers, CORS policy, and Set-Cookie hardening on resp.
@@ -150,9 +151,15 @@ func checkCookies(resp *Response, isHTTPS bool) []Finding {
 	}
 
 	var findings []Finding
+	activeCookies := 0
 	cookieIssues := 0
+	now := time.Now()
 
 	for _, c := range cookies {
+		if c.Value == "" || c.MaxAge < 0 || (!c.Expires.IsZero() && c.Expires.Before(now)) {
+			continue
+		}
+		activeCookies++
 		loc := fmt.Sprintf("%s (cookie: %s)", resp.URL, c.Name)
 		if !c.HttpOnly {
 			cookieIssues++
@@ -203,6 +210,10 @@ func checkCookies(resp *Response, isHTTPS bool) []Finding {
 				Remediation: "Tambahkan atribut `Secure` atau ubah menjadi `SameSite=Lax`.",
 			})
 		}
+	}
+
+	if activeCookies == 0 {
+		return nil
 	}
 
 	if cookieIssues == 0 {

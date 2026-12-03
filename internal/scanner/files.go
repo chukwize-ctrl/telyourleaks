@@ -5,10 +5,14 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"html"
 	"net/url"
 	"regexp"
 	"strings"
 )
+
+// DefaultMaxScripts caps the number of same-origin scripts fetched per scan to keep audits fast.
+const DefaultMaxScripts = 20
 
 var (
 	scriptSrcPattern       = regexp.MustCompile(`(?is)<script[^>]+src\s*=\s*["']([^"']+)["']`)
@@ -83,7 +87,7 @@ var sensitivePaths = []sensitivePathSpec{
 	},
 }
 
-// ExtractScriptURLs parses same-origin <script src="..."> URLs from HTML body.
+// ExtractScriptURLs parses same-origin <script src="..."> URLs from HTML body, prioritizing app bundles.
 func ExtractScriptURLs(baseURL string, htmlBody []byte) []string {
 	base, err := url.Parse(baseURL)
 	if err != nil || base.Host == "" {
@@ -92,13 +96,14 @@ func ExtractScriptURLs(baseURL string, htmlBody []byte) []string {
 
 	matches := scriptSrcPattern.FindAllSubmatch(htmlBody, -1)
 	seen := make(map[string]struct{})
-	var urls []string
+	var appScripts []string
+	var infraScripts []string
 
 	for _, m := range matches {
 		if len(m) < 2 {
 			continue
 		}
-		rawSrc := strings.TrimSpace(string(m[1]))
+		rawSrc := html.UnescapeString(strings.TrimSpace(string(m[1])))
 		if rawSrc == "" || strings.HasPrefix(rawSrc, "data:") {
 			continue
 		}
@@ -115,10 +120,29 @@ func ExtractScriptURLs(baseURL string, htmlBody []byte) []string {
 			continue
 		}
 		seen[resolvedStr] = struct{}{}
-		urls = append(urls, resolvedStr)
+
+		if isInfraScriptPath(resolved.Path) {
+			infraScripts = append(infraScripts, resolvedStr)
+		} else {
+			appScripts = append(appScripts, resolvedStr)
+		}
 	}
 
+	urls := append(appScripts, infraScripts...)
+	if len(urls) > DefaultMaxScripts {
+		urls = urls[:DefaultMaxScripts]
+	}
 	return urls
+}
+
+func isInfraScriptPath(p string) bool {
+	lower := strings.ToLower(p)
+	for _, token := range []string{"polyfill", "webpack", "framework", "vendor"} {
+		if strings.Contains(lower, token) {
+			return true
+		}
+	}
+	return false
 }
 
 // FetchScripts retrieves discovered same-origin JavaScript bundles using the bounded worker pool.
@@ -138,7 +162,7 @@ func FetchScripts(ctx context.Context, client *Client, scriptURLs []string) ([]S
 			warnings = append(warnings, fmt.Sprintf("gagal mengunduh skrip %s: %v", scriptURLs[i], errs[i]))
 			continue
 		}
-		if resp == nil || resp.StatusCode >= 400 {
+		if resp == nil || resp.StatusCode >= 400 || looksLikeHTML(resp.Body) {
 			continue
 		}
 		assets = append(assets, ScriptAsset{
@@ -222,7 +246,7 @@ func AuditFilesAndSourceMaps(ctx context.Context, client *Client, baseURL string
 			continue
 		}
 		resp := infoResps[i]
-		if p == "/robots.txt" && resp != nil && resp.StatusCode == 200 && !baseline.IsCustom404(resp, p) {
+		if p == "/robots.txt" && resp != nil && resp.StatusCode == 200 && !baseline.IsCustom404(resp, p) && !looksLikeHTML(resp.Body) {
 			if matched := findSensitiveRobotsEntries(resp.Body); len(matched) > 0 {
 				findings = append(findings, Finding{
 					RuleID:      "FILE-ROBOTS-SENSITIVE",
@@ -239,7 +263,7 @@ func AuditFilesAndSourceMaps(ctx context.Context, client *Client, baseURL string
 	}
 
 	// 3. Check production source maps (.js.map) for each discovered script.
-	mapFindings, mapWarnings := auditSourceMaps(ctx, client, baseline, scripts)
+	mapFindings, mapWarnings := auditSourceMaps(ctx, client, baseURL, baseline, scripts)
 	findings = append(findings, mapFindings...)
 	warnings = append(warnings, mapWarnings...)
 
@@ -252,7 +276,7 @@ type sourceMapTarget struct {
 	mapPath   string
 }
 
-func auditSourceMaps(ctx context.Context, client *Client, baseline *Baseline404, scripts []ScriptAsset) ([]Finding, []string) {
+func auditSourceMaps(ctx context.Context, client *Client, baseURL string, baseline *Baseline404, scripts []ScriptAsset) ([]Finding, []string) {
 	var findings []Finding
 	var warnings []string
 	var remoteTargets []sourceMapTarget
@@ -300,6 +324,16 @@ func auditSourceMaps(ctx context.Context, client *Client, baseline *Baseline404,
 	}
 
 	if len(remoteTargets) == 0 {
+		if len(scripts) > 0 && len(findings) == 0 {
+			findings = append(findings, Finding{
+				RuleID:      "SMAP-PASS",
+				Module:      "files",
+				Title:       "Tidak Ditemukan Source Map (.js.map) Terekspos",
+				Severity:    SeverityPass,
+				Location:    baseURL,
+				Description: "Tidak ditemukan inline maupun remote `.js.map` yang dapat diakses publik pada skrip yang diperiksa.",
+			})
+		}
 		return findings, warnings
 	}
 
@@ -331,6 +365,17 @@ func auditSourceMaps(ctx context.Context, client *Client, baseline *Baseline404,
 		})
 	}
 
+	if len(scripts) > 0 && len(findings) == 0 {
+		findings = append(findings, Finding{
+			RuleID:      "SMAP-PASS",
+			Module:      "files",
+			Title:       "Tidak Ditemukan Source Map (.js.map) Terekspos",
+			Severity:    SeverityPass,
+			Location:    baseURL,
+			Description: "Tidak ditemukan inline maupun remote `.js.map` yang dapat diakses publik pada skrip yang diperiksa.",
+		})
+	}
+
 	return findings, warnings
 }
 
@@ -356,13 +401,18 @@ func extractPath(rawURL string) string {
 	return u.Path
 }
 
-func looksLikeEnvFile(body []byte) bool {
+func looksLikeHTML(body []byte) bool {
 	trimmed := bytes.TrimSpace(body)
 	if len(trimmed) == 0 {
 		return false
 	}
 	lower := strings.ToLower(string(trimmed[:min(len(trimmed), 64)]))
-	if strings.HasPrefix(lower, "<!doctype") || strings.HasPrefix(lower, "<html") {
+	return strings.HasPrefix(lower, "<!doctype") || strings.HasPrefix(lower, "<html")
+}
+
+func looksLikeEnvFile(body []byte) bool {
+	trimmed := bytes.TrimSpace(body)
+	if len(trimmed) == 0 || looksLikeHTML(trimmed) {
 		return false
 	}
 	return envAssignmentLineRegex.Match(trimmed)

@@ -4,7 +4,7 @@ secret_patterns:
   - id: SEC-OPENAI-KEY
     title: OpenAI API Key Terekspos di Sisi Klien
     severity: CRITICAL
-    pattern: '\bsk-(?:proj-|svcacct-)?[A-Za-z0-9_-]{24,}\b'
+    pattern: '\bsk-(?:(?:proj|svcacct)-[A-Za-z0-9_-]{24,}|[A-Za-z0-9]{32,})\b'
     description: Kunci API OpenAI ditemukan di aset JavaScript/HTML publik dan dapat disalahgunakan untuk menghabiskan kuota atau mengakses model privat.
     remediation: Pindahkan pemanggilan OpenAI ke backend route (server-side) dan simpan API key di environment variable server tanpa prefix NEXT_PUBLIC_.
 

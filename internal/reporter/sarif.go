@@ -74,7 +74,7 @@ type sarifArtifactLocation struct {
 func RenderSARIF(w io.Writer, report scorer.Report) error {
 	rulesMap := make(map[string]sarifRule)
 	var ruleOrder []string
-	var results []sarifResult
+	results := make([]sarifResult, 0)
 
 	for _, f := range report.Findings {
 		if f.Severity == scanner.SeverityPass {
@@ -138,7 +138,7 @@ func RenderSARIF(w io.Writer, report scorer.Report) error {
 				Tool: sarifTool{
 					Driver: sarifDriver{
 						Name:           report.Tool,
-						InformationURI: "https://github.com/telyourleaks/telyourleaks",
+						InformationURI: "https://github.com/chukwize-ctrl/telyourleaks",
 						Version:        report.Version,
 						Rules:          rulesList,
 					},

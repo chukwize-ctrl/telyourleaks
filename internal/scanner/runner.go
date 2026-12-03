@@ -30,13 +30,13 @@ func RunAudit(ctx context.Context, client *Client, rs *rules.RuleSet, targetURL 
 		Target: targetURL,
 	}
 
-	// 1. Fetch main HTML/page & calibrate Custom 404 baseline.
+	// 1. Fetch main HTML/page & calibrate Custom 404 baseline on the resolved final URL.
 	mainResp, err := client.Get(ctx, targetURL)
 	if err != nil {
 		return nil, fmt.Errorf("gagal mengakses target %s: %w", targetURL, err)
 	}
 
-	baseline, err := client.Calibrate404(ctx, targetURL)
+	baseline, err := client.Calibrate404(ctx, mainResp.URL)
 	if err != nil {
 		result.Warnings = append(result.Warnings, fmt.Sprintf("kalibrasi 404 tidak lengkap: %v", err))
 	}
@@ -63,7 +63,7 @@ func RunAudit(ctx context.Context, client *Client, rs *rules.RuleSet, targetURL 
 
 	// 6. Modul 4: AI Endpoint CORS & Header Hygiene.
 	if len(jsRes.AIRoutes) > 0 {
-		aiFindings, aiWarnings := AuditAIRoutes(ctx, client, mainResp.URL, jsRes.AIRoutes)
+		aiFindings, aiWarnings := AuditAIRoutes(ctx, client, mainResp.URL, baseline, jsRes.AIRoutes)
 		result.Findings = append(result.Findings, aiFindings...)
 		result.Warnings = append(result.Warnings, aiWarnings...)
 		notify("Memeriksa Rute API AI & Kebijakan CORS")

@@ -196,7 +196,7 @@ func TestAuditAIRoutesAndBaaSExposure(t *testing.T) {
 
 	c := NewClient(ClientConfig{RateLimitDelay: 1 * time.Millisecond})
 
-	aiFindings, aiWarn := AuditAIRoutes(context.Background(), c, srv.URL, []string{"/api/chat"})
+	aiFindings, aiWarn := AuditAIRoutes(context.Background(), c, srv.URL, nil, []string{"/api/chat"})
 	if len(aiWarn) > 0 {
 		t.Fatalf("unexpected AI warnings: %v", aiWarn)
 	}
@@ -215,6 +215,67 @@ func TestAuditAIRoutesAndBaaSExposure(t *testing.T) {
 	for _, want := range []string{"BAAS-SUPABASE-REST-OPEN", "BAAS-SUPABASE-STORAGE-LISTABLE", "BAAS-FIREBASE-RTDB-PROTECTED"} {
 		if !hasRule(baasFindings, want) {
 			t.Errorf("expected BaaS finding %s, got %+v", want, baasFindings)
+		}
+	}
+}
+
+func TestCheckCookiesIgnoresDeletedAndExpiredCookies(t *testing.T) {
+	headers := make(http.Header)
+	headers.Add("Set-Cookie", "__client_uat=; Path=/; Expires=Thu, 01 Jan 1970 00:00:00 GMT; SameSite=None; Secure")
+	headers.Add("Set-Cookie", "old_token=gone; Path=/; Max-Age=0")
+
+	findings := checkCookies(&Response{
+		URL:     "https://example.com",
+		Headers: headers,
+	}, true)
+	if len(findings) != 0 {
+		t.Fatalf("expected deleted/expired cookies to be ignored, got %+v", findings)
+	}
+}
+
+func TestAnalyzeScriptsIgnoresFalsePositivesAndEmitsJSPass(t *testing.T) {
+	rs, err := rules.LoadDefault()
+	if err != nil {
+		t.Fatalf("LoadDefault failed: %v", err)
+	}
+
+	anonJWT := makeFakeJWT(`{"role":"anon","iss":"supabase"}`)
+	cleanJS := strings.Join([]string{
+		`const clerkPub = { apiKey: "pk_test_Y2xlcmsuZXhhbXBsZS5kZXYk" };`,
+		`const supa = { apiKey: "` + anonJWT + `" };`,
+		`const cssClass = "sk-button-primary-container-active-state";`,
+		`const endpointPath = "/api/internal/healthcheck/status/v2";`,
+	}, "\n")
+
+	res := AnalyzeScripts(rs, nil, "https://example.com", []ScriptAsset{
+		{URL: "https://example.com/app.js", Path: "/app.js", Content: cleanJS},
+	})
+
+	if len(res.Findings) != 1 || res.Findings[0].RuleID != "JS-PASS" {
+		t.Fatalf("expected only JS-PASS finding on clean JS, got %+v", res.Findings)
+	}
+}
+
+func TestExtractScriptURLsUnescapesHTMLAndCapsCount(t *testing.T) {
+	var b strings.Builder
+	b.WriteString(`<html>`)
+	b.WriteString(`<script src="/_next/static/chunks/polyfills.js?dpl=1&amp;v=2"></script>`)
+	for i := 0; i < DefaultMaxScripts+5; i++ {
+		b.WriteString(`<script src="/_next/static/chunks/app-` + string(rune('a'+i%26)) + string(rune('0'+i/26)) + `.js"></script>`)
+	}
+	b.WriteString(`</html>`)
+
+	urls := ExtractScriptURLs("https://example.com/", []byte(b.String()))
+	if len(urls) != DefaultMaxScripts {
+		t.Fatalf("expected %d capped script URLs, got %d", DefaultMaxScripts, len(urls))
+	}
+	for _, u := range urls {
+		if strings.Contains(u, "&amp;") {
+			t.Fatalf("expected HTML entity &amp; to be unescaped, got %s", u)
+		}
+		// polyfills should be deprioritized after DefaultMaxScripts app chunks
+		if strings.Contains(u, "polyfills") {
+			t.Fatalf("expected infra polyfills script to be deprioritized behind %d app scripts", DefaultMaxScripts)
 		}
 	}
 }
