@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/http/cookiejar"
 	"net/url"
 	"strings"
 	"sync"
@@ -103,11 +104,13 @@ func NewClient(cfg ClientConfig) *Client {
 
 	httpClient := cfg.HTTPClient
 	if httpClient == nil {
+		jar, _ := cookiejar.New(nil)
 		httpClient = &http.Client{
 			Timeout: timeout,
+			Jar:     jar,
 			CheckRedirect: func(req *http.Request, via []*http.Request) error {
-				if len(via) >= 5 {
-					return errors.New("stopped after 5 redirects")
+				if len(via) >= 10 {
+					return errors.New("stopped after 10 redirects")
 				}
 				scheme := strings.ToLower(req.URL.Scheme)
 				if scheme != "http" && scheme != "https" {
@@ -116,9 +119,15 @@ func NewClient(cfg ClientConfig) *Client {
 				return nil
 			},
 		}
-	} else if httpClient.Timeout <= 0 || httpClient.Timeout > timeout {
+	} else {
 		clone := *httpClient
-		clone.Timeout = timeout
+		if clone.Timeout <= 0 || clone.Timeout > timeout {
+			clone.Timeout = timeout
+		}
+		if clone.Jar == nil {
+			jar, _ := cookiejar.New(nil)
+			clone.Jar = jar
+		}
 		httpClient = &clone
 	}
 

@@ -162,3 +162,29 @@ func TestCalibrate404DetectsCustom404AndRealFiles(t *testing.T) {
 		t.Fatalf("expected HTTP 404 to be treated as not found")
 	}
 }
+
+func TestClientHandlesCookieHandshakeRedirects(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Get("__handshake") == "1" {
+			http.SetCookie(w, &http.Cookie{Name: "__session_handshake", Value: "ok", Path: "/"})
+			http.Redirect(w, r, "/", http.StatusTemporaryRedirect)
+			return
+		}
+		if _, err := r.Cookie("__session_handshake"); err != nil {
+			http.Redirect(w, r, "/?__handshake=1", http.StatusTemporaryRedirect)
+			return
+		}
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte("<html>ok</html>"))
+	}))
+	defer srv.Close()
+
+	c := NewClient(ClientConfig{RateLimitDelay: 1 * time.Millisecond})
+	resp, err := c.Get(context.Background(), srv.URL+"/")
+	if err != nil {
+		t.Fatalf("expected cookie handshake redirect to succeed, got %v", err)
+	}
+	if resp.StatusCode != http.StatusOK || string(resp.Body) != "<html>ok</html>" {
+		t.Fatalf("unexpected response after handshake: %+v", resp)
+	}
+}
