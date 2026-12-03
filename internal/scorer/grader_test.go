@@ -1,0 +1,94 @@
+package scorer
+
+import (
+	"testing"
+
+	"github.com/telyourleaks/telyourleaks/internal/scanner"
+)
+
+func TestBuildReportScoreGradeSortAndEnrichment(t *testing.T) {
+	res := &scanner.ScanResult{
+		Target: "https://my-vibe-app.vercel.app",
+		Findings: []scanner.Finding{
+			{RuleID: "FILE-PASS", Severity: scanner.SeverityPass, Title: "Clean"},
+			{RuleID: "HDR-XCTO", Severity: scanner.SeverityLow, Title: "Missing XCTO"},
+			{RuleID: "CORS-WILDCARD", Severity: scanner.SeverityHigh, Title: "Wildcard CORS"},
+			{RuleID: "SMAP-EXPOSED", Severity: scanner.SeverityCritical, Title: "Source Map"},
+		},
+	}
+
+	report := BuildReport("1.0.0", res)
+	// 100 - 25 (Critical) - 15 (High) - 3 (Low) = 57 -> Grade F
+	if report.Score != 57 {
+		t.Fatalf("expected score 57, got %d", report.Score)
+	}
+	if report.Grade != "F" {
+		t.Fatalf("expected grade F, got %s", report.Grade)
+	}
+	if report.Counts.Critical != 1 || report.Counts.High != 1 || report.Counts.Low != 1 || report.Counts.Pass != 1 {
+		t.Fatalf("unexpected counts: %+v", report.Counts)
+	}
+	if report.Findings[0].RuleID != "SMAP-EXPOSED" || report.Findings[3].RuleID != "FILE-PASS" {
+		t.Fatalf("expected findings sorted by severity, got %+v", report.Findings)
+	}
+	if report.Findings[0].FixSnippet == "" {
+		t.Fatalf("expected FixSnippet enrichment for SMAP-EXPOSED")
+	}
+}
+
+func TestScoreClampingAndGrades(t *testing.T) {
+	res := &scanner.ScanResult{
+		Target: "https://example.com",
+		Findings: []scanner.Finding{
+			{RuleID: "1", Severity: scanner.SeverityCritical},
+			{RuleID: "2", Severity: scanner.SeverityCritical},
+			{RuleID: "3", Severity: scanner.SeverityCritical},
+			{RuleID: "4", Severity: scanner.SeverityCritical},
+			{RuleID: "5", Severity: scanner.SeverityCritical},
+		},
+	}
+	report := BuildReport("1.0.0", res)
+	if report.Score != 0 {
+		t.Fatalf("expected score clamped at 0, got %d", report.Score)
+	}
+
+	gradeCases := map[int]string{
+		100: "A+",
+		95:  "A+",
+		92:  "A",
+		85:  "B",
+		74:  "C",
+		62:  "D",
+		59:  "F",
+	}
+	for score, want := range gradeCases {
+		if got := ScoreToGrade(score); got != want {
+			t.Errorf("ScoreToGrade(%d) = %s, want %s", score, got, want)
+		}
+	}
+}
+
+func TestShouldFailThresholds(t *testing.T) {
+	report := BuildReport("1.0.0", &scanner.ScanResult{
+		Findings: []scanner.Finding{
+			{RuleID: "HDR-CSP", Severity: scanner.SeverityMedium},
+			{RuleID: "FILE-PASS", Severity: scanner.SeverityPass},
+		},
+	})
+
+	if ShouldFail(report, "") {
+		t.Errorf("empty fail-on should not fail")
+	}
+	if ShouldFail(report, "critical") {
+		t.Errorf("medium finding should not fail --fail-on critical")
+	}
+	if ShouldFail(report, "high") {
+		t.Errorf("medium finding should not fail --fail-on high")
+	}
+	if !ShouldFail(report, "medium") {
+		t.Errorf("medium finding must fail --fail-on medium")
+	}
+	if !ShouldFail(report, "low") {
+		t.Errorf("medium finding must fail --fail-on low")
+	}
+}
