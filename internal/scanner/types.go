@@ -27,6 +27,7 @@ type Finding struct {
 // ScanResult aggregates all findings and metadata collected across audit modules.
 type ScanResult struct {
 	Target   string    `json:"target"`
+	Stack    string    `json:"stack,omitempty"`
 	Findings []Finding `json:"findings"`
 	Warnings []string  `json:"warnings,omitempty"`
 }

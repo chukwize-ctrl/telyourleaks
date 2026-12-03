@@ -32,6 +32,7 @@ type Report struct {
 	Tool      string            `json:"tool"`
 	Version   string            `json:"version"`
 	Target    string            `json:"target"`
+	Stack     string            `json:"stack,omitempty"`
 	Mode      string            `json:"mode"`
 	ScannedAt string            `json:"scanned_at"`
 	Score     int               `json:"score"`
@@ -357,6 +358,20 @@ var remediationDictionary = map[string]remediationEntry{
 		owasp:        "OWASP A02:2021 Cryptographic Failures",
 		remediation:  "Ganti seluruh URL skrip dan target `<form action>` ke `https://`.",
 	},
+	"SSR-NEXT-DATA-LEAK": {
+		component:    "Next.js SSR Hydration Props (<script id=\"__NEXT_DATA__\">)",
+		attackVector: "Attacker membuka `view-source:` atau membaca objek `window.__NEXT_DATA__` di browser DevTools untuk mengambil field sensitif (`passwordHash`, `accessToken`, `secret`, `internalNotes`) yang terserialisasi dari `getServerSideProps`.",
+		owasp:        "OWASP A01:2021 Broken Access Control",
+		remediation:  "Filter/projeksikan hanya field publik yang aman (DTO) sebelum mengembalikan `props` dari `getServerSideProps`.",
+		fixSnippet:   "// pages/...tsx (getServerSideProps)\nconst { passwordHash, secret, ...safeUser } = dbUser;\nreturn { props: { user: safeUser } };",
+	},
+	"SSR-RSC-DATA-LEAK": {
+		component:    "React Server Components Payload (self.__next_f.push)",
+		attackVector: "Attacker memeriksa stream payload hidrasi `__next_f` pada HTML respons awal untuk mengekstrak field sensitif database yang diteruskan Server Component ke Client Component.",
+		owasp:        "OWASP A01:2021 Broken Access Control",
+		remediation:  "Jangan kirim objek ORM/database mentah sebagai prop Client Component; gunakan fungsi mapper/DTO eksplisit di server.",
+		fixSnippet:   "// app/page.tsx (Server Component)\nconst safeProfile = { id: user.id, name: user.name };\nreturn <ClientCard profile={safeProfile} />;",
+	},
 	"AI-ROUTE-DISCOVERED": {
 		component:    "AI Backend API Endpoint",
 		attackVector: "Attacker memanggil rute AI secara langsung dari skrip otomatis (di luar UI) untuk melakukan prompt injection atau menghabiskan kuota token LLM jika endpoint belum dilindungi autentikasi dan rate limiting.",
@@ -397,26 +412,150 @@ var remediationDictionary = map[string]remediationEntry{
 		remediation:  "Ubah Firebase Realtime Database Rules agar mewajibkan autentikasi dan kepemilikan UID.",
 		fixSnippet:   "{\n  \"rules\": {\n    \"users\": {\n      \"$uid\": {\n        \".read\": \"$uid === auth.uid\",\n        \".write\": \"$uid === auth.uid\"\n      }\n    }\n  }\n}",
 	},
+	"TLS-DEPRECATED-VERSION": {
+		component:    "TLS/SSL Transport Protocol Negotiation",
+		attackVector: "Attacker pada posisi MITM dapat memaksa koneksi turun ke TLS 1.0/1.1 untuk mengeksploitasi kelemahan cipher lawas (BEAST/POODLE).",
+		owasp:        "OWASP A02:2021 Cryptographic Failures",
+		remediation:  "Nonaktifkan TLS 1.0 dan TLS 1.1; aktifkan hanya TLS 1.2 dan TLS 1.3.",
+		fixSnippet:   "# nginx.conf\nssl_protocols TLSv1.2 TLSv1.3;",
+	},
+	"TLS-CERT-EXPIRED": {
+		component:    "TLS/SSL X.509 Server Certificate",
+		attackVector: "Sertifikat kedaluwarsa merusak kepercayaan browser dan memudahkan attacker menipu pengguna agar mengklik bypass peringatan HTTPS pada serangan MITM.",
+		owasp:        "OWASP A02:2021 Cryptographic Failures",
+		remediation:  "Perbarui sertifikat SSL/TLS segera dan aktifkan auto-renewal (Certbot / managed TLS CDN).",
+	},
+	"TLS-CERT-EXPIRING-SOON": {
+		component:    "TLS/SSL Certificate Lifecycle",
+		attackVector: "Jika sertifikat kedaluwarsa tanpa pembaruan otomatis, aplikasi akan down di browser modern dan pengguna rentan mengabaikan error sertifikat.",
+		owasp:        "OWASP A02:2021 Cryptographic Failures",
+		remediation:  "Jalankan pembaruan sertifikat TLS segera dan pantau cron/auto-renewal.",
+	},
+	"TLS-CERT-HOSTNAME-MISMATCH": {
+		component:    "TLS/SSL Certificate SAN Configuration",
+		attackVector: "Ketidakcocokan nama host pada SAN memicu error browser dan membuat pengguna terbiasa mengabaikan peringatan sertifikat palsu.",
+		owasp:        "OWASP A02:2021 Cryptographic Failures",
+		remediation:  "Terbitkan sertifikat baru yang mencantumkan domain target pada Subject Alternative Name (SAN).",
+	},
+	"TLS-CERT-UNTRUSTED": {
+		component:    "TLS/SSL Certificate Chain & CA Trust",
+		attackVector: "Sertifikat self-signed atau tanpa rantai CA intermediate membuat klien gagal memverifikasi identitas server sehingga rentan terhadap MITM.",
+		owasp:        "OWASP A02:2021 Cryptographic Failures",
+		remediation:  "Pasang sertifikat dari CA tepercaya beserta fullchain intermediate certificate.",
+	},
+	"DNS-DANGLING-CNAME": {
+		component:    "DNS CNAME Delegation (Subdomain Takeover)",
+		attackVector: "Attacker mendaftarkan ulang nama project/bucket yang sudah dihapus pada layanan cloud tujuan CNAME untuk menyajikan konten berbahaya di bawah subdomain resmi Anda.",
+		owasp:        "OWASP A05:2021 Security Misconfiguration",
+		remediation:  "Hapus record CNAME yang tidak terpakai pada DNS provider atau klaim ulang resource cloud terkait.",
+	},
+	"DNS-DMARC-MISSING": {
+		component:    "DNS Email Authentication (_dmarc TXT Record)",
+		attackVector: "Attacker mengirimkan email phishing yang memalsukan alamat pengirim (`From: security@domainanda.com`) tanpa ditolak oleh mail server penerima.",
+		owasp:        "OWASP A05:2021 Security Misconfiguration",
+		remediation:  "Tambahkan record TXT DMARC dengan kebijakan minimal `p=quarantine` atau `p=reject`.",
+		fixSnippet:   "; DNS TXT (_dmarc)\nv=DMARC1; p=quarantine; rua=mailto:dmarc@example.com",
+	},
+	"DNS-DMARC-NONE": {
+		component:    "DNS DMARC Enforcement Policy (p=none)",
+		attackVector: "Dengan `p=none`, email spoofing mengatasnamakan domain Anda tetap masuk ke kotak masuk korban karena tidak ada instruksi karantina/tolak.",
+		owasp:        "OWASP A05:2021 Security Misconfiguration",
+		remediation:  "Tingkatkan kebijakan DMARC ke `p=quarantine` lalu `p=reject` setelah laporan RUA bersih.",
+		fixSnippet:   "; DNS TXT (_dmarc)\nv=DMARC1; p=reject; rua=mailto:dmarc@example.com",
+	},
+	"DNS-SPF-MISSING": {
+		component:    "DNS Sender Policy Framework (SPF TXT)",
+		attackVector: "Mail server penerima tidak memiliki daftar IP pengirim sah sehingga pesan palsu mengatasnamakan domain Anda lebih mudah lolos.",
+		owasp:        "OWASP A05:2021 Security Misconfiguration",
+		remediation:  "Tambahkan record TXT SPF untuk membatasi server pengirim email resmi (atau `v=spf1 -all` jika tidak mengirim email).",
+		fixSnippet:   "; DNS TXT (@)\nv=spf1 -all",
+	},
+	"DNS-SPF-PERMISSIVE": {
+		component:    "DNS SPF Mechanism (+all)",
+		attackVector: "Aturan `+all` secara eksplisit mengizinkan IP mana pun di dunia mengirim email sebagai domain Anda.",
+		owasp:        "OWASP A05:2021 Security Misconfiguration",
+		remediation:  "Ubah `+all` menjadi `-all` atau `~all` pada record TXT SPF.",
+		fixSnippet:   "; DNS TXT (@)\nv=spf1 include:_spf.provider.com -all",
+	},
+	"API-ERROR-LEAK": {
+		component:    "Backend API Exception Handling",
+		attackVector: "Attacker membaca stack trace, nama tabel ORM, atau path file server dari respons error untuk memetakan celah injeksi atau versi library rentan.",
+		owasp:        "OWASP A05:2021 Security Misconfiguration",
+		remediation:  "Tangkap exception di API middleware dan kembalikan pesan error generik di produksi.",
+		fixSnippet:   "// Next.js API Route\ncatch (err) {\n  console.error(err);\n  return Response.json({ error: 'Internal Server Error' }, { status: 500 });\n}",
+	},
+	"API-SENSITIVE-OPEN": {
+		component:    "API Endpoint Authorization Middleware",
+		attackVector: "Attacker memanggil langsung endpoint administratif/internal tanpa token sesi untuk membaca data sensitif atau metrik sistem.",
+		owasp:        "OWASP A01:2021 Broken Access Control",
+		remediation:  "Wajibkan verifikasi sesi dan otorisasi role admin di sisi server sebelum memproses permintaan.",
+		fixSnippet:   "const session = await auth();\nif (!session || session.user.role !== 'admin') return new Response('Forbidden', { status: 403 });",
+	},
+	"API-CACHE-UNPROTECTED": {
+		component:    "API Response Cache-Control Policy",
+		attackVector: "Proxy/CDN bersama atau browser sharing berisiko menyimpan respons JSON privat pengguna sehingga dapat diakses pengguna berikutnya (Web Cache Deception).",
+		owasp:        "OWASP A01:2021 Broken Access Control",
+		remediation:  "Setel header `Cache-Control: no-store, private` pada seluruh endpoint API privat.",
+		fixSnippet:   "res.setHeader('Cache-Control', 'no-store, private');",
+	},
+	"API-GRAPHQL-INTROSPECTION": {
+		component:    "GraphQL Schema Introspection",
+		attackVector: "Attacker menjalankan query `__schema` untuk mengunduh daftar lengkap query, mutation, dan field rahasia backend sebelum melancarkan serangan IDOR/DoS.",
+		owasp:        "OWASP A05:2021 Security Misconfiguration",
+		remediation:  "Nonaktifkan GraphQL introspection pada lingkungan produksi.",
+		fixSnippet:   "new ApolloServer({ typeDefs, resolvers, introspection: process.env.NODE_ENV !== 'production' })",
+	},
+	"CLOUD-BUCKET-LISTABLE": {
+		component:    "Cloud Storage Bucket ACL / Policy (S3/GCS)",
+		attackVector: "Attacker mengirim permintaan listing ke root bucket untuk menemukan dan mengunduh seluruh dokumen, backup, atau lampiran pengguna.",
+		owasp:        "OWASP A01:2021 Broken Access Control",
+		remediation:  "Cabut izin listing publik (`s3:ListBucket` / `allUsers`) dan gunakan pre-signed URL untuk objek privat.",
+	},
+	"LOCAL-SOURCEMAP-ENABLED": {
+		component:    "Local Build Configuration (Source Maps)",
+		attackVector: "Saat proyek dibangun dan di-deploy ke produksi, source map ikut terunggah sehingga pihak luar dapat membaca kode sumber asli aplikasi.",
+		owasp:        "OWASP A05:2021 Security Misconfiguration",
+		remediation:  "Nonaktifkan pembuatan source map publik pada konfigurasi bundler sebelum deploy.",
+		fixSnippet:   "// next.config.js\nmodule.exports = { productionBrowserSourceMaps: false };",
+	},
+	"LOCAL-ENV-NOT-IGNORED": {
+		component:    "Local Git Ignore Hygiene (.gitignore)",
+		attackVector: "Developer berisiko tidak sengaja melakukan `git add .` dan mem-push berkas `.env` berisi rahasia produksi ke repositori Git.",
+		owasp:        "OWASP A05:2021 Security Misconfiguration",
+		remediation:  "Tambahkan pola `.env` dan `.env*.local` ke dalam `.gitignore`.",
+		fixSnippet:   "# .gitignore\n.env\n.env*.local",
+	},
+	"LOCAL-SUPABASE-NO-RLS": {
+		component:    "Local Supabase SQL Migration (RLS Policy)",
+		attackVector: "Setelah migrasi diterapkan, siapa pun yang memiliki `anon` key publik dapat membaca atau memodifikasi baris tabel langsung lewat Supabase REST API.",
+		owasp:        "OWASP A01:2021 Broken Access Control",
+		remediation:  "Aktifkan Row Level Security dan buat policy akses berbasis `auth.uid()` di file migrasi SQL.",
+		fixSnippet:   "ALTER TABLE public.your_table ENABLE ROW LEVEL SECURITY;\nCREATE POLICY \"own_rows\" ON public.your_table FOR SELECT USING (auth.uid() = user_id);",
+	},
 }
 
-// BuildReport scores findings, enriches them with vulnerable component, attack vector, OWASP, and fix snippets, and sorts them by severity.
+// BuildReport scores findings, enriches them with stack-aware fix snippets, attack vectors, and diminishing penalty deduplication.
 func BuildReport(version string, res *scanner.ScanResult) Report {
 	var findings []scanner.Finding
 	var warnings []string
 	target := ""
+	stack := ""
 	if res != nil {
 		target = res.Target
+		stack = res.Stack
 		findings = res.Findings
 		warnings = res.Warnings
 	}
 
 	score := 100
 	var counts SeverityCounts
+	ruleCounts := make(map[string]int)
 	enriched := make([]EnrichedFinding, 0, len(findings))
 
 	for _, f := range findings {
-		if penalty, ok := severityWeights[f.Severity]; ok {
-			score -= penalty
+		if basePenalty, ok := severityWeights[f.Severity]; ok && basePenalty > 0 {
+			ruleCounts[f.RuleID]++
+			score -= diminishingPenalty(basePenalty, ruleCounts[f.RuleID])
 		}
 		switch f.Severity {
 		case scanner.SeverityCritical:
@@ -445,6 +584,11 @@ func BuildReport(version string, res *scanner.ScanResult) Report {
 		} else if f.Severity != scanner.SeverityPass {
 			ef.Component, ef.AttackVector, ef.OWASP = fallbackMetadataForModule(f.Module)
 		}
+
+		if customSnippet := stackFixSnippet(f.RuleID, stack); customSnippet != "" {
+			ef.FixSnippet = customSnippet
+		}
+
 		enriched = append(enriched, ef)
 	}
 
@@ -465,6 +609,7 @@ func BuildReport(version string, res *scanner.ScanResult) Report {
 		Tool:      "TelYourLeaks",
 		Version:   strings.TrimPrefix(version, "v"),
 		Target:    target,
+		Stack:     stack,
 		Mode:      "Non-Intrusive Hygiene & Exposure Audit",
 		ScannedAt: time.Now().UTC().Format(time.RFC3339),
 		Score:     score,
@@ -475,16 +620,82 @@ func BuildReport(version string, res *scanner.ScanResult) Report {
 	}
 }
 
+func diminishingPenalty(basePenalty, occurrence int) int {
+	switch {
+	case occurrence <= 1:
+		return basePenalty
+	case occurrence <= 4:
+		return (basePenalty + 4) / 5
+	default:
+		return 0
+	}
+}
+
+func stackFixSnippet(ruleID, stack string) string {
+	switch stack {
+	case "nextjs-vercel", "nextjs", "vercel":
+		switch ruleID {
+		case "HDR-CSP", "HDR-CSP-UNSAFE":
+			return "// next.config.js (async headers)\n{ key: 'Content-Security-Policy', value: \"default-src 'self'; frame-ancestors 'none';\" }"
+		case "HDR-XCTO":
+			return "// next.config.js (async headers)\n{ key: 'X-Content-Type-Options', value: 'nosniff' }"
+		case "HDR-XFO":
+			return "// next.config.js (async headers)\n{ key: 'X-Frame-Options', value: 'DENY' }"
+		case "HDR-HSTS", "HDR-HSTS-WEAK":
+			return "// next.config.js (async headers)\n{ key: 'Strict-Transport-Security', value: 'max-age=31536000; includeSubDomains' }"
+		case "HDR-REFERRER":
+			return "// next.config.js (async headers)\n{ key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' }"
+		case "HDR-PERMISSIONS":
+			return "// next.config.js (async headers)\n{ key: 'Permissions-Policy', value: 'camera=(), microphone=(), geolocation=()' }"
+		case "CORS-WILDCARD":
+			return "// vercel.json / next.config.js headers\n{ \"key\": \"Access-Control-Allow-Origin\", \"value\": \"https://app.example.com\" }"
+		}
+	case "express":
+		switch ruleID {
+		case "HDR-CSP", "HDR-CSP-UNSAFE", "HDR-XCTO", "HDR-XFO", "HDR-HSTS", "HDR-HSTS-WEAK", "HDR-REFERRER", "HDR-PERMISSIONS":
+			return "// Express app.ts\nimport helmet from 'helmet';\napp.use(helmet());"
+		case "CORS-WILDCARD":
+			return "// Express app.ts\nimport cors from 'cors';\napp.use(cors({ origin: 'https://app.example.com' }));"
+		}
+	case "netlify":
+		switch ruleID {
+		case "HDR-CSP", "HDR-CSP-UNSAFE":
+			return "# netlify.toml\n[[headers]]\n  for = \"/*\"\n  [headers.values]\n    Content-Security-Policy = \"default-src 'self'; frame-ancestors 'none';\""
+		case "HDR-XCTO":
+			return "# netlify.toml\n[[headers]]\n  for = \"/*\"\n  [headers.values]\n    X-Content-Type-Options = \"nosniff\""
+		case "HDR-XFO":
+			return "# netlify.toml\n[[headers]]\n  for = \"/*\"\n  [headers.values]\n    X-Frame-Options = \"DENY\""
+		case "HDR-HSTS", "HDR-HSTS-WEAK":
+			return "# netlify.toml\n[[headers]]\n  for = \"/*\"\n  [headers.values]\n    Strict-Transport-Security = \"max-age=31536000; includeSubDomains\""
+		case "HDR-REFERRER":
+			return "# netlify.toml\n[[headers]]\n  for = \"/*\"\n  [headers.values]\n    Referrer-Policy = \"strict-origin-when-cross-origin\""
+		case "HDR-PERMISSIONS":
+			return "# netlify.toml\n[[headers]]\n  for = \"/*\"\n  [headers.values]\n    Permissions-Policy = \"camera=(), microphone=(), geolocation=()\""
+		case "CORS-WILDCARD":
+			return "# netlify.toml\n[[headers]]\n  for = \"/api/*\"\n  [headers.values]\n    Access-Control-Allow-Origin = \"https://app.example.com\""
+		}
+	}
+	return ""
+}
+
 func fallbackMetadataForModule(module string) (component, attackVector, owasp string) {
 	switch strings.ToLower(strings.TrimSpace(module)) {
 	case "headers":
 		return "HTTP Response Headers / Cookies", "Miskonfigurasi header pertahanan dapat dimanfaatkan melalui XSS, Clickjacking, atau pembacaan data lintas-origin di browser.", "OWASP A05:2021 Security Misconfiguration"
+	case "tls":
+		return "TLS/SSL Transport & X.509 Certificate", "Kelemahan konfigurasi TLS atau sertifikat memungkinkan intersepsi/MITM dan menurunkan kepercayaan klien.", "OWASP A02:2021 Cryptographic Failures"
+	case "dns":
+		return "DNS Records & Email/Subdomain Hygiene", "Miskonfigurasi DNS memudahkan subdomain takeover atau email spoofing mengatasnamakan domain target.", "OWASP A05:2021 Security Misconfiguration"
 	case "files":
 		return "Public Static Files & Build Artifacts", "Attacker mengunduh langsung file atau artefak build yang terekspos melalui permintaan HTTP standar.", "OWASP A05:2021 Security Misconfiguration"
 	case "js_analyzer":
 		return "Client-Side HTML & JavaScript Bundles", "Attacker memeriksa bundel JS publik melalui DevTools untuk mengekstrak token, rute internal, atau kredensial.", "OWASP A02:2021 Cryptographic Failures"
 	case "ai_endpoint":
 		return "AI API Endpoint & Middleware", "Attacker memanggil endpoint AI secara langsung dari skrip luar atau lintas-origin untuk menyalahgunakan kuota LLM.", "OWASP API4:2023 Unrestricted Resource Consumption"
+	case "api_surface":
+		return "API Routes, GraphQL & Cloud Storage", "Attacker memetakan endpoint internal dari bundel frontend untuk membaca data terbuka, stack trace, atau daftar objek bucket.", "OWASP A01:2021 Broken Access Control"
+	case "local":
+		return "Local Project Pre-Deploy Configuration", "Miskonfigurasi lokal atau secret di kode sumber dapat ikut terpublikasi ke repositori Git maupun artefak produksi saat deploy.", "OWASP A05:2021 Security Misconfiguration"
 	case "baas":
 		return "Backend-as-a-Service (BaaS) Access Rules", "Attacker mengirim permintaan API langsung dengan kunci publik klien ke endpoint BaaS yang kebijakan aksesnya masih terbuka.", "OWASP A01:2021 Broken Access Control"
 	default:

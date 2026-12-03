@@ -5,6 +5,8 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -32,6 +34,12 @@ func resetScanFlags() {
 	outputFormat = "terminal"
 	outputFile = ""
 	failOnLevel = ""
+	dirOutputFormat = "terminal"
+	dirOutputFile = ""
+	dirFailOnLevel = ""
+	diffFormat = "terminal"
+	diffOutputFile = ""
+	diffFailOnRegression = false
 	noColor = false
 }
 
@@ -119,5 +127,46 @@ func TestScanCommandRejectsInvalidFormat(t *testing.T) {
 
 	if err := rootCmd.Execute(); err == nil {
 		t.Fatalf("expected error for unsupported format xml")
+	}
+}
+
+func TestScanDirAndDiffCommands(t *testing.T) {
+	defer resetScanFlags()
+
+	tmpDir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(tmpDir, ".env"), []byte("TOKEN=abc\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	jsonOutPath := filepath.Join(tmpDir, "current.json")
+	buf := new(bytes.Buffer)
+	rootCmd.SetOut(buf)
+	rootCmd.SetErr(buf)
+	rootCmd.SetArgs([]string{"scan-dir", tmpDir, "--format", "json", "-o", jsonOutPath, "--fail-on", "high"})
+
+	err := rootCmd.Execute()
+	var exitErr *ExitCodeError
+	if !errors.As(err, &exitErr) || exitErr.Code != 1 {
+		t.Fatalf("expected scan-dir --fail-on high to return ExitCodeError 1, got %v", err)
+	}
+
+	baselinePath := filepath.Join(tmpDir, "baseline.json")
+	baselineJSON := `{"tool":"TelYourLeaks","version":"1.0.0","target":"local","score":100,"grade":"A+","findings":[]}`
+	if err := os.WriteFile(baselinePath, []byte(baselineJSON), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	resetScanFlags()
+	diffBuf := new(bytes.Buffer)
+	rootCmd.SetOut(diffBuf)
+	rootCmd.SetErr(diffBuf)
+	rootCmd.SetArgs([]string{"diff", baselinePath, jsonOutPath, "--no-color", "--fail-on-regression"})
+
+	err = rootCmd.Execute()
+	if !errors.As(err, &exitErr) || exitErr.Code != 1 {
+		t.Fatalf("expected diff --fail-on-regression to return ExitCodeError 1, got %v", err)
+	}
+	if !strings.Contains(diffBuf.String(), "LOCAL-ENV-NOT-IGNORED") {
+		t.Errorf("expected diff output to list LOCAL-ENV-NOT-IGNORED, got:\n%s", diffBuf.String())
 	}
 }

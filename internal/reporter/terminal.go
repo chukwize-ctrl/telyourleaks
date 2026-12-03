@@ -134,6 +134,9 @@ func RenderTerminalReport(w io.Writer, report scorer.Report, theme Theme) {
 	PrintDivider(w, theme)
 	scoreLine := fmt.Sprintf("RINGKASAN HASIL AUDIT   |   SKOR KEAMANAN: %d / 100 (GRADE: %s)", report.Score, report.Grade)
 	fmt.Fprintf(w, "   %s\n", theme.Value.Render(scoreLine))
+	if report.Stack != "" {
+		fmt.Fprintf(w, "   %s\n", theme.Muted.Render("Stack Terdeteksi: "+report.Stack))
+	}
 	fmt.Fprintf(w, "   %s\n", theme.Muted.Render(fmt.Sprintf(
 		"Critical: %d  |  High: %d  |  Medium: %d  |  Low: %d  |  Info: %d  |  Pass: %d",
 		report.Counts.Critical, report.Counts.High, report.Counts.Medium,

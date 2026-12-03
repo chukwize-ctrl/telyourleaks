@@ -378,3 +378,47 @@ func TestHTMLHygienePackageJSONAndNewSecrets(t *testing.T) {
 		t.Errorf("expected FILE-PACKAGE-JSON finding, got %+v", fileFindings)
 	}
 }
+
+func TestExtractLazyChunkURLsAndSSRPayloads(t *testing.T) {
+	already := []string{"https://example.com/_next/static/chunks/main-123.js"}
+	scripts := []ScriptAsset{
+		{
+			URL:  already[0],
+			Path: "/_next/static/chunks/main-123.js",
+			Content: `
+				load("static/chunks/app/admin-999.js");
+				load("/_next/static/chunks/main-123.js");
+				load("/_next/static/chunks/polyfills-000.js");
+				load("https://cdn.other.com/assets/thirdparty.js");
+			`,
+		},
+	}
+
+	lazy := ExtractLazyChunkURLs("https://example.com", scripts, already)
+	if len(lazy) != 2 {
+		t.Fatalf("expected 2 same-origin lazy chunks, got %v", lazy)
+	}
+	if lazy[0] != "https://example.com/_next/static/chunks/app/admin-999.js" {
+		t.Errorf("expected app lazy chunk prioritized first, got %v", lazy)
+	}
+
+	htmlPayload := []byte(`<html>
+		<script id="__NEXT_DATA__" type="application/json">
+			{"props":{"pageProps":{"user":{"email":"a@b.com","passwordHash":"$2b$10$abcdef1234567890"},"publishableKey":"pk_test_safe123456","label":"Enter password"}}}
+		</script>
+		<script>self.__next_f.push([1,"{\"refreshToken\":\"rt_secret_token_99887766\"}"])</script>
+	</html>`)
+
+	ssrFindings := AuditSSRPayloads(htmlPayload, "https://example.com")
+	if !hasRule(ssrFindings, "SSR-NEXT-DATA-LEAK") {
+		t.Errorf("expected SSR-NEXT-DATA-LEAK finding, got %+v", ssrFindings)
+	}
+	if !hasRule(ssrFindings, "SSR-RSC-DATA-LEAK") {
+		t.Errorf("expected SSR-RSC-DATA-LEAK finding, got %+v", ssrFindings)
+	}
+	for _, f := range ssrFindings {
+		if strings.Contains(f.Evidence, "pk_test_safe123456") || strings.Contains(f.Evidence, "Enter password") {
+			t.Errorf("false positive in SSR findings: %+v", f)
+		}
+	}
+}

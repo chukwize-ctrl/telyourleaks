@@ -98,3 +98,45 @@ func TestShouldFailThresholds(t *testing.T) {
 		t.Errorf("medium finding must fail --fail-on low")
 	}
 }
+
+func TestStackAwareFixSnippets(t *testing.T) {
+	nextReport := BuildReport("1.0.0", &scanner.ScanResult{
+		Target: "https://my-app.vercel.app",
+		Stack:  "nextjs-vercel",
+		Findings: []scanner.Finding{
+			{RuleID: "HDR-CSP", Module: "headers", Severity: scanner.SeverityMedium},
+		},
+	})
+	if nextReport.Stack != "nextjs-vercel" {
+		t.Fatalf("expected stack nextjs-vercel, got %q", nextReport.Stack)
+	}
+	if len(nextReport.Findings) != 1 || nextReport.Findings[0].FixSnippet == "" || nextReport.Findings[0].FixSnippet[0:15] != "// next.config." {
+		t.Fatalf("expected Next.js snippet for HDR-CSP, got %q", nextReport.Findings[0].FixSnippet)
+	}
+
+	expressReport := BuildReport("1.0.0", &scanner.ScanResult{
+		Target: "https://api.example.com",
+		Stack:  "express",
+		Findings: []scanner.Finding{
+			{RuleID: "HDR-CSP", Module: "headers", Severity: scanner.SeverityMedium},
+		},
+	})
+	if len(expressReport.Findings) != 1 || expressReport.Findings[0].FixSnippet[0:10] != "// Express" {
+		t.Fatalf("expected Express helmet snippet for HDR-CSP, got %q", expressReport.Findings[0].FixSnippet)
+	}
+}
+
+func TestDiminishingRulePenaltyDeduplication(t *testing.T) {
+	report := BuildReport("1.0.0", &scanner.ScanResult{
+		Target: "https://example.com",
+		Findings: []scanner.Finding{
+			{RuleID: "SMAP-EXPOSED", Severity: scanner.SeverityCritical, Location: "/a.js.map"},
+			{RuleID: "SMAP-EXPOSED", Severity: scanner.SeverityCritical, Location: "/b.js.map"},
+			{RuleID: "SMAP-EXPOSED", Severity: scanner.SeverityCritical, Location: "/c.js.map"},
+		},
+	})
+	// 100 - 25 (1st) - 5 (2nd) - 5 (3rd) = 65
+	if report.Score != 65 {
+		t.Fatalf("expected diminishing score 65 for 3 identical CRITICAL findings, got %d", report.Score)
+	}
+}

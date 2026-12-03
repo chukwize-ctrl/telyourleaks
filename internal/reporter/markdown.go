@@ -16,6 +16,9 @@ func RenderMarkdown(w io.Writer, report scorer.Report) error {
 	fmt.Fprintf(&b, "| Metrik | Nilai |\n")
 	fmt.Fprintf(&b, "| :--- | :--- |\n")
 	fmt.Fprintf(&b, "| **Target** | `%s` |\n", report.Target)
+	if report.Stack != "" {
+		fmt.Fprintf(&b, "| **Stack Terdeteksi** | `%s` |\n", report.Stack)
+	}
 	fmt.Fprintf(&b, "| **Mode** | %s |\n", report.Mode)
 	fmt.Fprintf(&b, "| **Skor Keamanan** | **%d / 100 (Grade: %s)** |\n", report.Score, report.Grade)
 	fmt.Fprintf(&b, "| **Waktu Audit (UTC)** | `%s` |\n", report.ScannedAt)

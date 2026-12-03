@@ -58,14 +58,14 @@ func runScan(cmd *cobra.Command, args []string) error {
 		return err
 	}
 
-	format := strings.ToLower(strings.TrimSpace(outputFormat))
-	if !slices.Contains(supportedFormats, format) {
-		return fmt.Errorf("format output tidak didukung %q (pilihan: %s)", outputFormat, strings.Join(supportedFormats, ", "))
+	format, err := validateFormat(outputFormat)
+	if err != nil {
+		return err
 	}
 
-	failLevel := strings.ToLower(strings.TrimSpace(failOnLevel))
-	if !slices.Contains(supportedLevels, failLevel) {
-		return fmt.Errorf("ambang batas --fail-on tidak valid %q (pilihan: critical, high, medium, low)", failOnLevel)
+	failLevel, err := validateFailOn(failOnLevel)
+	if err != nil {
+		return err
 	}
 
 	rs, err := rules.LoadDefault()
@@ -163,4 +163,20 @@ func validateTargetURL(raw string) (string, error) {
 	}
 
 	return parsed.String(), nil
+}
+
+func validateFormat(raw string) (string, error) {
+	format := strings.ToLower(strings.TrimSpace(raw))
+	if !slices.Contains(supportedFormats, format) {
+		return "", fmt.Errorf("format output tidak didukung %q (pilihan: %s)", raw, strings.Join(supportedFormats, ", "))
+	}
+	return format, nil
+}
+
+func validateFailOn(raw string) (string, error) {
+	failLevel := strings.ToLower(strings.TrimSpace(raw))
+	if !slices.Contains(supportedLevels, failLevel) {
+		return "", fmt.Errorf("ambang batas --fail-on tidak valid %q (pilihan: critical, high, medium, low)", raw)
+	}
+	return failLevel, nil
 }

@@ -14,6 +14,11 @@ import (
 // DefaultMaxScripts caps the number of same-origin scripts fetched per scan to keep audits fast.
 const DefaultMaxScripts = 20
 
+// DefaultMaxLazyChunks caps additional 1-level lazy-loaded JS chunks fetched per scan.
+const DefaultMaxLazyChunks = 10
+
+var lazyChunkPattern = regexp.MustCompile(`["']((?:https?://[^"'\s<>]+|/?_next/static/[^"'\s<>]+\.js|/?static/(?:chunks|js)/[^"'\s<>]+\.js|/?assets/[^"'\s<>]+\.js))["']`)
+
 var (
 	scriptSrcPattern       = regexp.MustCompile(`(?is)<script[^>]+src\s*=\s*["']([^"']+)["']`)
 	sourceMappingURLRegex  = regexp.MustCompile(`(?m)//[#@]\s*sourceMappingURL=([^\s'"]+)`)
@@ -161,6 +166,79 @@ func isInfraScriptPath(p string) bool {
 		}
 	}
 	return false
+}
+
+// ExtractLazyChunkURLs inspects fetched JS bundles for 1-level lazy-loaded chunk references (Next.js/Vite/Webpack).
+func ExtractLazyChunkURLs(baseURL string, scripts []ScriptAsset, alreadySeen []string) []string {
+	base, err := url.Parse(baseURL)
+	if err != nil || base.Host == "" || len(scripts) == 0 {
+		return nil
+	}
+
+	seen := make(map[string]struct{}, len(alreadySeen))
+	hasNextPrefix := false
+	for _, u := range alreadySeen {
+		seen[u] = struct{}{}
+		if strings.Contains(u, "/_next/static/") {
+			hasNextPrefix = true
+		}
+	}
+	for _, s := range scripts {
+		if strings.Contains(s.Path, "/_next/static/") {
+			hasNextPrefix = true
+			break
+		}
+	}
+
+	var appChunks []string
+	var infraChunks []string
+
+	for _, script := range scripts {
+		matches := lazyChunkPattern.FindAllStringSubmatch(script.Content, -1)
+		for _, m := range matches {
+			if len(m) < 2 {
+				continue
+			}
+			raw := strings.TrimSpace(m[1])
+			if raw == "" || strings.ContainsAny(raw, "*{}[]$") {
+				continue
+			}
+
+			candidate := raw
+			if strings.HasPrefix(candidate, "static/") && hasNextPrefix {
+				candidate = "/_next/" + candidate
+			} else if !strings.HasPrefix(candidate, "http://") && !strings.HasPrefix(candidate, "https://") && !strings.HasPrefix(candidate, "/") {
+				candidate = "/" + candidate
+			}
+
+			ref, parseErr := url.Parse(candidate)
+			if parseErr != nil {
+				continue
+			}
+			resolved := base.ResolveReference(ref)
+			if !strings.EqualFold(resolved.Host, base.Host) || !strings.HasSuffix(strings.ToLower(resolved.Path), ".js") {
+				continue
+			}
+
+			resolvedStr := resolved.String()
+			if _, exists := seen[resolvedStr]; exists {
+				continue
+			}
+			seen[resolvedStr] = struct{}{}
+
+			if isInfraScriptPath(resolved.Path) {
+				infraChunks = append(infraChunks, resolvedStr)
+			} else {
+				appChunks = append(appChunks, resolvedStr)
+			}
+		}
+	}
+
+	chunks := append(appChunks, infraChunks...)
+	if len(chunks) > DefaultMaxLazyChunks {
+		chunks = chunks[:DefaultMaxLazyChunks]
+	}
+	return chunks
 }
 
 // FetchScripts retrieves discovered same-origin JavaScript bundles using the bounded worker pool.

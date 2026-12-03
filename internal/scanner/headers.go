@@ -380,3 +380,38 @@ func checkCookies(resp *Response, isHTTPS bool) []Finding {
 
 	return findings
 }
+
+// DetectStack infers the target framework/hosting stack from response headers and HTML markers.
+func DetectStack(resp *Response) string {
+	if resp == nil {
+		return ""
+	}
+
+	vercelID := strings.TrimSpace(resp.Headers.Get("X-Vercel-Id"))
+	nfID := strings.TrimSpace(resp.Headers.Get("X-Nf-Request-Id"))
+	cfRay := strings.TrimSpace(resp.Headers.Get("CF-Ray"))
+	poweredBy := strings.ToLower(strings.TrimSpace(resp.Headers.Get("X-Powered-By")))
+	serverHdr := strings.ToLower(strings.TrimSpace(resp.Headers.Get("Server")))
+	bodyStr := string(resp.Body)
+
+	isNextJS := strings.Contains(bodyStr, "/_next/static/") || strings.Contains(poweredBy, "next.js")
+
+	switch {
+	case vercelID != "" && isNextJS:
+		return "nextjs-vercel"
+	case vercelID != "":
+		return "vercel"
+	case isNextJS:
+		return "nextjs"
+	case nfID != "":
+		return "netlify"
+	case cfRay != "":
+		return "cloudflare"
+	case strings.Contains(poweredBy, "express"):
+		return "express"
+	case strings.Contains(serverHdr, "nginx"):
+		return "nginx"
+	default:
+		return ""
+	}
+}
